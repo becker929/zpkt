@@ -31,6 +31,7 @@ pub mod punch;
 pub mod solo;
 pub mod sound;
 pub mod standing;
+pub mod time;
 pub mod timeline;
 pub mod tracks;
 pub mod words;

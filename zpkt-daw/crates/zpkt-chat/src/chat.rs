@@ -63,7 +63,7 @@ use crate::offline::{self, Server};
 use crate::openrouter::{self, CAREFUL, Door, Failed, Mind, QUICK};
 use crate::sound::{Sound, cut};
 use crate::words::{self, Meaning, Said, in_plain, rows, track_of, tried};
-use crate::{Wrong, beats, called, checks, claude, ears, heard, hears, order, play, solo, standing, tracks};
+use crate::{Wrong, beats, called, checks, claude, ears, heard, hears, order, play, solo, standing, time, tracks};
 
 pub use pool::{EVERY, Place, Who, old_of};
 
@@ -363,8 +363,8 @@ pub struct Book {
     file: PathBuf,
     sounds: PathBuf,
     songs: PathBuf,
-    /// The parts that the person named, for a file of this size and a song of so many bars.
-    parts: Mutex<((u64, i64), Row)>,
+    /// The parts that the person named, for a file of this size, a song of so many bars, and messages before this one.
+    parts: Mutex<((u64, i64, i64), Row)>,
 }
 
 impl Book {
@@ -410,16 +410,50 @@ impl Book {
         rows.filter(|row| row.get("type").is_some_and(|t| t == "prompt")).map(|row| py::said(&row, "text")).collect()
     }
 
-    /// The bars of the song's parts, as the person said them last: "the drop is bars 33 to 64".
-    fn parts_named(&self, bars: i64) -> Row {
+    /// The bars of the song's parts, as the person said them last: "the drop is bars 33 to 64", moved with any `-time`.
+    fn parts_named(&self, bars: i64, before: i64) -> Row {
         let size = std::fs::metadata(&self.file).map_or(0, |made| made.len());
         let mut parts = locked(&self.parts);
-        if parts.0 != (size, bars) {
+        if parts.0 != (size, bars, before) {
+            let mut moved: Vec<(i64, i64, Vec<zpkt_project::time::Time>)> = self
+                .turns()
+                .iter()
+                .filter(|turn| id_of(turn) < before && stands(turn))
+                .filter_map(|turn| {
+                    let times = time::times(&texts(turn, "lines"));
+                    (!times.is_empty()).then(|| (pool::land_of(turn), id_of(turn), times))
+                })
+                .collect();
+            moved.sort_by_key(|(land, id, _)| (*land, *id));
             let mut out = Row::new();
-            for text in self.prompts() {
-                out.extend(words::parts_named(&text, bars));
+            for row in self.rows().into_iter().filter(|row| row.get("type").is_some_and(|t| t == "prompt")) {
+                let seq = row.get("seq").and_then(Value::as_i64).unwrap_or(0);
+                if seq > before {
+                    continue;
+                }
+                let found = words::parts_named(&py::said(&row, "text"), i64::MAX);
+                if found.is_empty() {
+                    continue;
+                }
+                let times: Vec<_> = moved
+                    .iter()
+                    .filter(|(_, id, _)| *id >= seq)
+                    .flat_map(|(_, _, times)| times.iter().copied())
+                    .collect();
+                for (name, value) in found {
+                    let Some(span) = ears::pair(&value) else { continue };
+                    let at = if times.is_empty() { Some(span) } else { time::now(&times, span) };
+                    match at {
+                        Some((a, b)) if 1 <= a && a <= b && b <= bars => {
+                            out.insert(name, json!([a, b]));
+                        }
+                        _ => {
+                            out.shift_remove(&name);
+                        }
+                    }
+                }
             }
-            *parts = ((size, bars), out);
+            *parts = ((size, bars, before), out);
         }
         parts.1.clone()
     }
@@ -896,7 +930,7 @@ impl Chat {
     fn state(&self, project: &Project, sees: &Sees) -> Row {
         let mut state = words::state(project);
         let bars = state.get("bars").and_then(Value::as_i64).unwrap_or(1);
-        state.insert("sections".into(), self.book.parts_named(bars).into());
+        state.insert("sections".into(), self.book.parts_named(bars, sees.before).into());
         let before = self.before(&state, sees);
         let lately = before.iter().rev().map(|turn| rows(turn, "edits")).find(|edits| !edits.is_empty());
         let lately = once(lately.iter().flatten().map(|edit| track_of(edit).to_owned()));
@@ -1029,6 +1063,19 @@ impl Chat {
         }
         if versions.is_none() && solo::wanted(&turn.message, &state) {
             return Ok(self.solo(turn, &state, tell, began)?);
+        }
+        if let Some(got) = time::said(&turn.message, &state) {
+            turn.took("answer", began);
+            let edits = got.map_err(Wrong::never)?;
+            let project = self.load()?;
+            let needs = Needed::default();
+            let asking = Asking { project: &project, state: &state, needs: &needs, minds: &[], began, sees: &sees };
+            let offered = if versions != Some(1) { self.choices(turn, &edits, &asking) } else { vec![] };
+            let edits = if offered.is_empty() { edits } else { self.offer(turn, offered, &project, tell, began, 4)? };
+            if !edits.is_empty() {
+                self.make(turn, &edits, &project, tell, began, None)?;
+            }
+            return Ok(());
         }
         if versions.is_none()
             && let Some(measured) = self.measured(turn)?
@@ -1479,7 +1526,7 @@ impl Chat {
     fn meanings(self: &Arc<Chat>, turn: &mut Turn, meant: &[Meaning], asking: &Asking) -> Result<Meant, Wrong> {
         let Asking { project, state, needs, sees, .. } = *asking;
         let listens = locked(&self.listens).bars;
-        let mut known = vec![project.data["tracks"].clone()];
+        let mut known = vec![project.clone()];
         let (mut out, mut songs, mut said) = (Vec::<Row>::new(), vec![state.clone()], Vec::new());
         let mut best = &meant[0].1;
         for (says, texts) in meant {
@@ -1487,10 +1534,7 @@ impl Chat {
             let made = as_said(&turn.message, read.made, project, state);
             let edits = that_change(made.iter().map(|(_, edit)| edit));
             let after = tried(project, &edits)?.0;
-            if !read.wrong.is_empty()
-                || edits.is_empty()
-                || known.iter().any(|own| py::equal(own, &after.data["tracks"]))
-            {
+            if !read.wrong.is_empty() || edits.is_empty() || known.iter().any(|own| time::same_song(own, &after)) {
                 continue;
             }
             let its = words::state(&after);
@@ -1498,7 +1542,7 @@ impl Chat {
             if ears::unheard(&edits, state, &its).len() == edited.len() {
                 continue;
             }
-            known.push(after.data["tracks"].clone());
+            known.push(after);
             if out.is_empty() {
                 best = texts;
             }
@@ -1905,7 +1949,7 @@ impl Chat {
                 deaf.extend(hush.into_iter().map(|(name, why)| format!("{name}: {why}")));
                 continue;
             }
-            if !py::equal(&after.data["tracks"], &project.data["tracks"]) {
+            if !time::same_song(&after, project) {
                 let doubts = self.doubts((&turn.message, true), &read.made, project, state, sees);
                 let mut row = version(out.len(), &edits, asking, &doubts)?;
                 if turn.named {
@@ -2000,7 +2044,7 @@ impl Chat {
                     louder = old.as_ref().and_then(|old| old.louder(&new));
                     let same = ears::compared(old.as_ref().map(|old| &old.sides), Some(&new.sides));
                     sounds.push(new);
-                    if same.is_empty() {
+                    if same.is_empty() || !time::times(&lines).is_empty() {
                         after = file;
                     } else {
                         no_sound = pool::no_difference(&rows(&turn.versions[n], "edits"), &without, turn.bars);
@@ -2174,7 +2218,7 @@ impl Chat {
     ) -> Result<(), Wrong> {
         let edits = &that_change(edits);
         let (after, lines) = tried(project, edits)?;
-        if py::equal(&after.data["tracks"], &project.data["tracks"]) {
+        if time::same_song(&after, project) {
             if turn.said.is_empty() {
                 let nothing = edits.is_empty();
                 turn.said = if nothing {
@@ -2236,6 +2280,10 @@ impl Chat {
             return Err(Wrong::new(format!("zpkt daw set did not make the edits: {last}")));
         }
         std::fs::write(self.book.song(turn.id, &turn.kept), &new)?;
+        let tells = kinds::tells(edits, project, &after, &turn.message);
+        if !tells.is_empty() && !turn.said.contains(&tells) {
+            turn.said = format!("{} {tells}", turn.said).trim().to_owned();
+        }
         if turn.pool.is_some() {
             self.stands_now(turn)?; // before anything is rendered: the song and its book agree from here on
         }
@@ -2405,7 +2453,8 @@ impl Chat {
     ) -> Result<(), Wrong> {
         let tempo = project.tempo();
         turn.bars = Some(bars_between(begin, end));
-        let old = cut(&turn.song_before, begin, Some(end), tempo);
+        let (was_begin, was_end) = time::before(&turn.lines, begin, end).unwrap_or((begin, end));
+        let old = cut(&turn.song_before, was_begin, Some(was_end), tempo);
         let mut without: Vec<Gone> = Vec::new();
         let first =
             rx!(r"\Afirst, beats (?P<begin>[\d.]+) to (?P<end>[\d.]+) of (?P<name>.+?): (?P<file>.+) \(in [\d.]+ s");
@@ -2483,6 +2532,11 @@ impl Chat {
                 return Ok(());
             }
             "silent" => "are silent, before and after",
+            _ if !time::times(&turn.lines).is_empty() => {
+                turn.silent.clear();
+                turn.shorten("silent", String::new(), "");
+                return Ok(());
+            }
             _ => "sound the same as before",
         };
         let heard = format!("{} {what}.", py::capitalized(&named(turn.bars)));
@@ -2554,7 +2608,8 @@ impl Chat {
         let old: Value = serde_json::from_slice(&data).map_err(|why| Wrong::new(why.to_string()))?;
         let edits = |of: &Value| list(of, "edits").iter().map(py::text_of).collect::<Vec<_>>();
         let mut known = edits(&old);
-        known.extend(texts(last, "lines"));
+        let lines = texts(last, "lines");
+        known.extend(lines.iter().cloned());
         let all = edits(&now);
         let same_set = ["source", "version"].iter().all(|name| py::equal(get(&old, name), get(&now, name)));
         let Some(since) = all.strip_prefix(known.as_slice()).filter(|_| same_set) else {
@@ -2563,13 +2618,19 @@ impl Chat {
                  be as before",
             ));
         };
+        let since = if since.is_empty() {
+            vec![]
+        } else {
+            time::as_before(&lines, since)
+                .map_err(|why| Wrong::new(format!("a later edit needs this step, so it stays: {}", why.why)))?
+        };
         let before = std::fs::read(self.dir.join(PROJECT))?;
         self.put_back(&data)?;
         drop(alone);
         if !since.is_empty() {
             // what came after it, by another way, is made again
             let mut heard = Vec::new();
-            let argv = self.set(since, "make again what was changed since");
+            let argv = self.set(&since, "make again what was changed since");
             if self.run(&argv, &mut |line| heard.push(line.to_owned())) != 0 {
                 self.put_back(&before)?;
                 let last = heard[heard.len().saturating_sub(2)..].join(" ");

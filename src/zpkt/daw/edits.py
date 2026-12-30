@@ -53,6 +53,11 @@ A track gets another name, goes into a group, or goes away. These are made in Ru
     -track Noise                               a track goes, or a group with all that is in it
     -tracks ["Noise","Crash"]                  several. `-empty` is every track, bus and group that holds nothing
 
+Time is taken out of the whole song the same way, in Rust (`zpkt-project/src/time.rs`):
+
+    -time 32 64                                beats 32 to 64 go on every track, and what follows closes up
+    -time but 272 304                          all but beats 272 to 304 goes, and these begin at beat 0 now
+
 A cut edge gets Live's default edge. Clips the renderer plays are heard at once; a track whose clips only Live can
 play (an instrument of Live's, a stretched clip) needs a trip to Live with a patch set, as its devices do.
 
@@ -74,7 +79,7 @@ from zpkt.daw.model import AudioClip, Clip, Device, MidiClip, Move, Project, Pro
 
 AS_IS = "as is"
 NAMES = r"""\+names\s*\{|\+group\s|-group\s[^/=@:;"\\]+$|-track\s[^/=@:;"\\]+$|-tracks\s*\[|-empty$|[^/@=]+\.\s*(?:name|group)\s*="""
-IN_RUST = re.compile(rf"bars=|{NAMES}")  # lines that only the program in Rust makes (zpkt.daw.in_rust)
+IN_RUST = re.compile(rf"bars=|-time\s[^=@:]*$|{NAMES}")  # lines that only the program in Rust makes (zpkt.daw.in_rust)
 
 
 def _gain(text: str) -> float:

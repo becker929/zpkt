@@ -473,6 +473,17 @@ no Live. Not there yet: taking a device out again (`--clear` drops every edit), 
 - Only the program in Rust makes these lines (`make rust`). Python asks it.
 - `export-set` writes the names into a set. It refuses a song with other groups or fewer tracks, since it can't write those yet.
 
+### Time taken out of the whole song (`zpkt-project/src/time.rs`)
+
+    zpkt daw set -- SONG "-time 32 64"         # beats 32 to 64 go, and what follows closes up
+    zpkt daw set -- SONG "-time but 272 304"   # all but beats 272 to 304 goes, and these start at beat 0
+
+- **Every track goes along**, muted tracks and helpers too, so sidechains stay in place.
+- **Drawn envelopes close up as well** on tracks, sends, devices, and Drum Rack pads.
+- **Held notes over an edge start anew** if at least a beat is left, except on Drum Racks.
+- **The song stays as long as what is left**, even when it ends in silence.
+- Only the program in Rust makes these lines (`make rust`). Python asks it.
+
 ### Versions, exports and old renders (`versions.py`, `renders.py`)
 
     zpkt daw save SONG "kick up"        # the song as it is, as a version

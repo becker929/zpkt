@@ -15,14 +15,13 @@
 //!
 //! **A message that says only this needs no model** (`said`): most of a song goes with it, so nobody has to guess.
 //!
-//! **Bars have other numbers afterwards.** `since` tells that to the model, and [`Moves`] takes bars that the person named before to
+//! **Bars have other numbers afterwards.** [`since`] tells that to the model, and [`now`] takes bars that the person named before to
 //! where they are now.
 
 use std::sync::LazyLock;
 
 use serde_json::{Value, json};
 use zpkt_base::project::text;
-use zpkt_project::edits;
 use zpkt_project::time::{self, Time};
 use zpkt_words::orders::Edit;
 use zpkt_words::rx::{Rx, escaped};
@@ -31,7 +30,6 @@ use zpkt_words::{Project, Row, py, rx};
 
 use crate::ears::{pair, some};
 use crate::kinds::Kind;
-use crate::words::tracks;
 use crate::{Wrong, checks};
 
 const KEEP: &str = "keep_only";
@@ -74,7 +72,8 @@ fn edit(does: &str, (first, last): Bars, song: i64) -> Edit {
 
 // ---- the words -------------------------------------------------------------------------------------------------------------
 
-const SONG: &str = r"(?:(?:the|my|this) )?(?:(?:whole|entire|full) )?(?:song|track|arrangement|project|thing|piece|tune|timeline|it|everything)";
+const SONG: &str =
+    r"(?:(?:the|my|this) )?(?:(?:whole|entire|full) )?(?:song|track|arrangement|project|thing|piece|tune|timeline|it|everything)";
 const GO: &str = r"(?:delete|remove|erase|get rid of|throw (?:out|away)|take out|cut out)";
 const TO: &str = r"\s*(?:-|\x{2013}|to|thru|through|until|till)\s*";
 
@@ -91,7 +90,8 @@ fn place(words: &str, song: &Row) -> Option<Bars> {
         format!(r"\A(?:just |only )?(?P<a>\d+){TO}(?P<b>\d+)\z"),
         format!(r"\A(?:the )?{many} bars (?:(?:starting|beginning) )?(?:from|at|on) (?:bar )?(?P<a>\d+)(?: on)?\z"),
         format!(r"\A(?:the )?(?P<end>first|last) {many} bars\z"),
-        r"\Abars? (?P<a>\d+) (?:on|onwards?|to the (?:very )?end|until the (?:very )?end|and (?:on|after|later))\z".into(),
+        r"\Abars? (?P<a>\d+) (?:on|onwards?|to the (?:very )?end|until the (?:very )?end|and (?:on|after|later))\z"
+            .into(),
         r"\A(?:just |only )?bar (?P<only>\d+)\z".into(),
     ];
     static FORMS: LazyLock<std::sync::Mutex<Vec<Rx>>> = LazyLock::new(Default::default);
@@ -121,7 +121,9 @@ fn place(words: &str, song: &Row) -> Option<Bars> {
 /// What a message is that says only this, and its bars.
 fn wanted(message: &str, song: &Row) -> Option<(&'static str, Bars)> {
     let text = py::spaced(&message.replace('\u{2019}', "'").to_lowercase());
-    let polite = rx!(r"\A(?:(?:please|now|ok(?:ay)?|so|then|and|can you|could you|let'?s|i want to|i'd like to|i want you to)[, ]+)*");
+    let polite = rx!(
+        r"\A(?:(?:please|now|ok(?:ay)?|so|then|and|can you|could you|let'?s|i want to|i'd like to|i want you to)[, ]+)*"
+    );
     let text = polite.sub(&text, |_| String::new());
     let text = rx!(r"(?:[, ]+(?:please|now|instead|for me|thanks?|thank you))*[.! ]*\z").sub(&text, |_| String::new());
     let rest = r"(?:the rest|(?:everything|all) else|all the rest|the other bars|the others)";
@@ -129,16 +131,36 @@ fn wanted(message: &str, song: &Row) -> Option<(&'static str, Bars)> {
     let up = r"(?:,? (?:and|then|and then) (?:close (?:it |that )?(?:up|the gap)|close up the gap|move (?:the rest|everything (?:else|after(?: it| that)?)) up))";
     let gap = r"(?:,? (?:and|but) (?:leave|keep) (?:the|a) (?:gap|space|hole|silence)(?: there)?)";
     let all: [(&'static str, String); 11] = [
-        (KEEP, format!(r"\A(?:only keep|keep only|keep just|just keep|only leave|leave only) (?P<w>.+?)(?: (?:of|from|in) {SONG})?(?:,? and {gone} {rest})?\z")),
+        (
+            KEEP,
+            format!(
+                r"\A(?:only keep|keep only|keep just|just keep|only leave|leave only) (?P<w>.+?)(?: (?:of|from|in) {SONG})?(?:,? and {gone} {rest})?\z"
+            ),
+        ),
         (KEEP, format!(r"\Akeep (?P<w>.+?)(?: only|,? (?:and|then) {gone} {rest})\z")),
-        (KEEP, format!(r"\A(?:crop|trim|reduce|shorten|cut|strip|bring) (?:{SONG} )?(?:down )?to (?:only |just )?(?P<w>.+?)(?:,? and {gone} {rest})?\z")),
+        (
+            KEEP,
+            format!(
+                r"\A(?:crop|trim|reduce|shorten|cut|strip|bring) (?:{SONG} )?(?:down )?to (?:only |just )?(?P<w>.+?)(?:,? and {gone} {rest})?\z"
+            ),
+        ),
         (KEEP, format!(r"\A(?:crop|trim) (?P<w>.+?)\z")),
-        (KEEP, format!(r"\A(?:{GO}|cut|clear) (?:everything|all|all bars|all the bars|{SONG})(?: else)? (?:but|except(?: for)?|other than|besides|apart from|outside(?: of)?) (?P<w>.+?)\z")),
+        (
+            KEEP,
+            format!(
+                r"\A(?:{GO}|cut|clear) (?:everything|all|all bars|all the bars|{SONG})(?: else)? (?:but|except(?: for)?|other than|besides|apart from|outside(?: of)?) (?P<w>.+?)\z"
+            ),
+        ),
         (DELETE, format!(r"\A(?:{GO}|cut) (?:the )?time (?:(?:in|from|of|at|between|for|over) )?(?P<w>.+?){up}?\z")),
         (DELETE, format!(r"\A{GO} (?:the time (?:in|of) )?(?P<w>.+?)(?: (?:of|from|in) {SONG})?{up}?\z")),
         (DELETE, format!(r"\A(?:cut|take) (?P<w>.+?)(?: (?:of|from) {SONG})?(?: out(?: of {SONG})?{up}?|{up})\z")),
         (CLEAR, format!(r"\A(?:clear|clear out|empty|empty out|blank) (?:everything (?:in|from) )?(?P<w>.+?){gap}?\z")),
-        (CLEAR, format!(r"\A(?:{GO}|cut) (?:everything|all of it|all clips|all the clips|the clips)(?: that(?: i|')s| that plays)? (?:in|from) (?P<w>.+?){gap}?\z")),
+        (
+            CLEAR,
+            format!(
+                r"\A(?:{GO}|cut) (?:everything|all of it|all clips|all the clips|the clips)(?: that(?: i|')s| that plays)? (?:in|from) (?P<w>.+?){gap}?\z"
+            ),
+        ),
         (CLEAR, format!(r"\A(?:{GO}|cut) (?P<w>.+?){gap}\z")),
     ];
     static RULES: LazyLock<std::sync::Mutex<Vec<(&'static str, Rx)>>> = LazyLock::new(Default::default);
@@ -146,22 +168,29 @@ fn wanted(message: &str, song: &Row) -> Option<(&'static str, Bars)> {
     if rules.is_empty() {
         rules.extend(all.into_iter().map(|(does, rule)| (does, Rx::new(rule))));
     }
-    if let Some(found) = rx!(format!(r"\A(?:{GO}|cut|trim) (?:everything|all|all bars|the bars|the rest|{SONG}) (?P<way>before|after|from|up to|until|past|behind) (?:bar )?(?P<n>\d+)(?: (?:on|onwards?))?\z")).find(&text) {
+    let side = rx!(format!(
+        r"\A(?:{GO}|cut|trim) (?:everything|all|all bars|the bars|the rest|{SONG}) (?P<way>before|after|from|up to|until|past|behind) (?:bar )?(?P<n>\d+)(?: (?:on|onwards?))?\z"
+    ));
+    if let Some(found) = side.find(&text) {
         let n: i64 = py::digits(found.name("n")?).parse().ok()?;
         let end = long(song);
-        return Some((DELETE, match found.name("way")? {
-            "before" => (1, n - 1),
-            "up to" | "until" => (1, n),
-            "from" => (n, end),
-            _ => (n + 1, end),
-        }));
+        return Some((
+            DELETE,
+            match found.name("way")? {
+                "before" => (1, n - 1),
+                "up to" | "until" => (1, n),
+                "from" => (n, end),
+                _ => (n + 1, end),
+            },
+        ));
     }
     rules.iter().find_map(|(does, rule)| Some((*does, place(rule.find(&text)?.name("w")?, song)?)))
 }
 
 /// Both would do for these words: the bars themselves, or what plays in them.
 fn open(message: &str) -> bool {
-    rx!(r"(?i)\A\W*(?:(?:please|now|ok(?:ay)?|can you|could you|let'?s)\W+)*cut (?:the )?(?:(?:first|last) \w+ )?bars?\b[^.;!?]*\z").has(message)
+    rx!(r"(?i)\A\W*(?:(?:please|now|ok(?:ay)?|can you|could you|let'?s)\W+)*cut (?:the )?(?:(?:first|last) \w+ )?bars?\b[^.;!?]*\z")
+        .has(message)
         && !rx!(r"(?i)\b(?:out|gap|space|silence|time|up|track|tracks|everything|to only|of|in|from|on)\b").has(message)
 }
 
@@ -180,11 +209,11 @@ pub fn said(message: &str, song: &Row) -> Option<Result<Vec<Edit>, String>> {
 
 fn checked(does: &str, (first, last): Bars, song: &Row) -> Result<Edit, Wrong> {
     let end = long(song);
-    if first < 1 || last < first {
-        return Err(Wrong::new("\"bars\" goes from a first to a last bar"));
-    }
     if first > end {
         return Err(Wrong::never(format!("The song ends with bar {end}")));
+    }
+    if first < 1 || last < first {
+        return Err(Wrong::new("\"bars\" goes from a first to a last bar"));
     }
     let bars = (first, last.min(end));
     if bars == (1, end) {
@@ -210,22 +239,26 @@ impl Kind for Times {
     }
 
     fn wanted(&self, message: &str, song: &Row, _before: &[Row]) -> bool {
+        const BARS: &str = r"(?:the )?(?:(?:first|last|next) )?(?:\w+ )?bars?\b";
         let text = checks::without_names(&checks::song_of(song), message, false);
-        let bars = r"(?:the )?(?:(?:first|last|next) )?(?:\w+ )?bars?\b";
         let parts = song.get("sections").and_then(Value::as_object).into_iter().flatten();
         let parts: Vec<String> = parts.map(|(name, _)| escaped(name)).collect();
-        let place = if parts.is_empty() { r"\bbars?\b".to_owned() } else { format!(r"\bbars?\b|\b(?:{})\b", parts.join("|")) };
+        let place =
+            if parts.is_empty() { r"\bbars?\b".to_owned() } else { format!(r"\bbars?\b|\b(?:{})\b", parts.join("|")) };
         let place = Rx::new(format!("(?i){place}"));
         rx!([
-            format!(r"(?i)\b(?:delete|remove|erase|get rid of|take out|cut out|cut|clear|empty) {bars}"),
+            format!(r"(?i)\b(?:delete|remove|erase|get rid of|take out|cut out|cut|clear|empty) {BARS}"),
             r"\b(?:delete|remove|cut|close|insert) (?:the |some |that )?(?:time|gap)\b|\bclose (?:it )?up\b".into(),
             r"\b(?:delete|remove|cut|clear|erase|get rid of) (?:everything|all(?: of it)?) (?:but|except|before|after|outside|else|other|from|up to|until|besides|apart)\b".into(),
-        ].join("|")).has(&text)
+        ]
+        .join("|"))
+        .has(&text)
             || place.has(&text)
                 && rx!(concat!(
                     r"(?i)\b(?:crop|trim)\b|\b(?:only keep|keep only|keep just|just keep|only leave|leave only)\b(?! the\b)|\bkeep\b[^.;!?]*\b(?:the rest|everything else)\b",
                     r"|\b(?:reduce|shorten|cut|strip|bring|get)\b[^.;!?]*\b(?:song|track|arrangement|it|everything)\b[^.;!?]*\b(?:down )?to\b"
-                )).has(&text)
+                ))
+                .has(&text)
     }
 
     fn forms(&self, _message: &str, _project: &Project, song: &Row, _before: &[Row]) -> String {
@@ -240,11 +273,15 @@ These three are for the whole song, and have no "track" and no "tracks". For the
 
     fn edits(&self, raw: &Edit, _project: &Project, song: &Row) -> Result<Vec<Edit>, Wrong> {
         let does = do_of(raw);
-        let every = raw.get("tracks").is_none_or(|all| all.as_object().is_some_and(serde_json::Map::is_empty) || all == "all");
+        let every =
+            raw.get("tracks").is_none_or(|all| all.as_object().is_some_and(serde_json::Map::is_empty) || all == "all");
         if py::yes(raw, "track") || !every {
-            return Err(Wrong::new(format!("\"{does}\" is for the whole song. For the bars of some tracks write \"cut\"")));
+            return Err(Wrong::new(format!(
+                "\"{does}\" is for the whole song. For the bars of some tracks write \"cut\""
+            )));
         }
-        let bars = raw.get("bars").and_then(pair).ok_or_else(|| Wrong::new("\"bars\" goes from a first to a last bar"))?;
+        let bars =
+            raw.get("bars").and_then(pair).ok_or_else(|| Wrong::new("\"bars\" goes from a first to a last bar"))?;
         checked(does, bars, song).map(|edit| vec![edit])
     }
 
@@ -256,9 +293,9 @@ These three are for the whole song, and have no "track" and no "tracks". For the
             DELETE => vec![Time::Out(begin, end.min(project.end_beat())).line()],
             _ => {
                 let there = |track: &&Value| {
-                    let own = zpkt_base::project::list(track, "clips").iter();
-                    own.into_iter().any(|clip| {
-                        zpkt_base::project::number(clip, "start") < end && zpkt_base::project::number(clip, "end") > begin
+                    zpkt_base::project::list(track, "clips").iter().any(|clip| {
+                        zpkt_base::project::number(clip, "start") < end
+                            && zpkt_base::project::number(clip, "end") > begin
                     })
                 };
                 let cut = |track: &Value| format!("{}: cut {} {}", text(track, "name"), py::g(begin), py::g(end));
@@ -272,9 +309,19 @@ These three are for the whole song, and have no "track" and no "tracks". For the
         let all = py::capitalized(&named(bars));
         let is = if bars.0 == bars.1 { "is" } else { "are" };
         match do_of(edit) {
-            KEEP => format!("Kept only {}. {}", named(bars), if bars.0 == 1 { "All after that is gone".into() } else {
-                format!("{} {} now", if bars.0 == bars.1 { "It is" } else { "They are" }, named((1, bars.1 - bars.0 + 1)))
-            }),
+            KEEP => format!(
+                "Kept only {}. {}",
+                named(bars),
+                if bars.0 == 1 {
+                    "All after that is gone".into()
+                } else {
+                    format!(
+                        "{} {} now",
+                        if bars.0 == bars.1 { "It is" } else { "They are" },
+                        named((1, bars.1 - bars.0 + 1))
+                    )
+                }
+            ),
             DELETE if py::yes(edit, "tail") => format!("{all} {is} gone, and the song ends there"),
             DELETE => format!("{all} {is} gone, and what followed starts at bar {} now", bars.0),
             _ => format!("{all} {is} empty on every track"),
@@ -282,16 +329,12 @@ These three are for the whole song, and have no "track" and no "tracks". For the
     }
 
     /// The bars or what plays in them: where the words say neither, the person hears both.
-    fn choices(&self, edit: &Edit, _project: &Project, message: &str) -> Vec<Edit> {
+    fn choices(&self, edit: &Edit, project: &Project, message: &str) -> Vec<Edit> {
         if matches!(do_of(edit), DELETE | CLEAR) && open(message) {
-            let mut time = edit.clone();
-            let mut gap = edit.clone();
+            let end = (project.end_beat() / BAR).ceil().max(1.0) as i64;
             let bars = bars_of(edit);
-            if do_of(edit) == CLEAR {
-                time = self::edit(DELETE, bars, bars.1 + 1);
-            } else {
-                gap = self::edit(CLEAR, bars, 0);
-            }
+            let time = if do_of(edit) == DELETE { edit.clone() } else { self::edit(DELETE, bars, end) };
+            let gap = if do_of(edit) == CLEAR { edit.clone() } else { self::edit(CLEAR, bars, end) };
             return vec![time, gap];
         }
         vec![edit.clone()]
@@ -308,9 +351,12 @@ These three are for the whole song, and have no "track" and no "tracks". For the
         let mut out = vec![format!("The song has {bars} now, and had {was}. Type \"undo\" and it is as it was.")];
         let plain = rx!(r"(?i)\btime\b|\bgap\b|\bup\b").has(message);
         if does == DELETE && !py::yes(edit, "tail") && !plain {
-            out.push(format!("For silence there in place of that, type \"undo\", and then \"clear {}\".", named(bars_of(edit))));
+            out.push(format!(
+                "For silence there in place of that, type \"undo\", and then \"clear {}\".",
+                named(bars_of(edit))
+            ));
         }
-        for time in self.lines(edit, before).unwrap_or_default().iter().filter_map(|line| time::read(line)) {
+        for time in times(&self.lines(edit, before).unwrap_or_default()) {
             let held = time::begins_anew(before, time);
             if !held.is_empty() {
                 out.push(format!("Notes of {} that are held over the edge begin anew there.", some(&held)));
@@ -318,13 +364,19 @@ These three are for the whole song, and have no "track" and no "tracks". For the
         }
         let stay = time::stays_behind(before);
         if !stay.is_empty() {
-            out.push(format!("The fader moves of {} are only in the Live set, so they stay where they were.", some(&stay)));
+            out.push(format!(
+                "The fader moves of {} are only in the Live set, so they stay where they were.",
+                some(&stay)
+            ));
         }
         out.join(" ")
     }
 
     fn told(&self, edit: &Edit) -> Edit {
-        edit.iter().filter(|(name, _)| matches!(name.as_str(), "do" | "bars")).map(|(k, v)| (k.clone(), v.clone())).collect()
+        edit.iter()
+            .filter(|(name, _)| matches!(name.as_str(), "do" | "bars"))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
     }
 }
 
@@ -337,12 +389,17 @@ pub fn times<S: AsRef<str>>(lines: &[S]) -> Vec<Time> {
 
 /// What the model has to know behind an earlier message whose edits took time out, "" for others.
 pub fn since(edits: &[Edit]) -> String {
-    let some = edits.iter().filter(|edit| matches!(do_of(edit), KEEP | DELETE));
+    let some = edits.iter().filter(|edit| {
+        matches!(do_of(edit), KEEP | DELETE) && !(do_of(edit) == DELETE && py::yes(edit, "tail"))
+    });
     let each: Vec<String> = some
         .map(|edit| {
             let (first, last) = bars_of(edit);
             match do_of(edit) {
-                KEEP => format!("bar {first} is bar 1 now, bar {last} is bar {}, and the other bars are gone", last - first + 1),
+                KEEP => format!(
+                    "bar {first} is bar 1 now, bar {last} is bar {}, and the other bars are gone",
+                    last - first + 1
+                ),
                 _ => format!("bar {} is bar {first} now, and so on", last + 1),
             }
         })
@@ -379,4 +436,87 @@ pub fn as_before(lines: &[String], since: &[String]) -> Result<Vec<String>, Wron
     Ok(time::as_before(&times, since)?)
 }
 
-const _: fn(&mut Project, &str) -> zpkt_base::Result<String> = edits::change;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn song() -> Row {
+        json!({
+            "bars": 84,
+            "sections": {"drop": [69, 76], "intro": [1, 8]},
+            "tracks": [{"name": "Kick", "kind": "audio", "role": "", "into": "main"},
+                       {"name": "Clap", "kind": "audio", "role": "", "into": "main"}],
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default()
+    }
+
+    fn project(bars: i64) -> Project {
+        Project {
+            dir: "/nowhere".into(),
+            data: json!({
+                "name": "s",
+                "tempo": 120.0,
+                "tracks": [{
+                    "id": 1, "name": "Kick", "kind": "audio", "group": -1, "out": "main",
+                    "volume": 1.0, "pan": 0.0, "on": true, "sends": [], "devices": [], "flags": [],
+                    "clips": [{"kind": "audio", "start": 0.0, "end": bars as f64 * BAR}],
+                }],
+            }),
+        }
+    }
+
+    #[test]
+    fn words_become_time_edits_without_a_model() {
+        let song = song();
+        let got = |msg: &str| {
+            let edits = said(msg, &song).expect(msg).expect(msg);
+            (do_of(&edits[0]).to_owned(), bars_of(&edits[0]))
+        };
+        assert_eq!(got("keep only bars 69 to 76"), (KEEP.into(), (69, 76)));
+        assert_eq!(got("Please crop the song down to bars 69-76"), (KEEP.into(), (69, 76)));
+        assert_eq!(got("keep only the drop"), (KEEP.into(), (69, 76)));
+        assert_eq!(got("delete everything except bars 69 to 76"), (KEEP.into(), (69, 76)));
+        assert_eq!(got("delete bars 9 to 16"), (DELETE.into(), (9, 16)));
+        assert_eq!(got("remove the first 8 bars"), (DELETE.into(), (1, 8)));
+        assert_eq!(got("delete everything after bar 76"), (DELETE.into(), (77, 84)));
+        assert_eq!(got("clear bars 9 to 16"), (CLEAR.into(), (9, 16)));
+        assert_eq!(got("delete everything in bars 9 to 16"), (CLEAR.into(), (9, 16)));
+        assert_eq!(got("delete bars 9 to 16 and leave a gap"), (CLEAR.into(), (9, 16)));
+        assert_eq!(got("cut bars 9 to 16"), (DELETE.into(), (9, 16)));
+        assert!(open("cut bars 9 to 16") && !open("cut the clap in bars 9 to 16"));
+        // Messages for a model
+        for msg in [
+            "cut the clap in bars 9 to 16",
+            "keep only around bar 69 to 76",
+            "delete bars 9 to 16 and turn the kick up 2 dB",
+            "hats down 2 dB",
+        ] {
+            assert!(said(msg, &song).is_none(), "{msg}");
+        }
+        // Impossible spans fail cleanly without asking a model
+        assert!(said("delete bars 1 to 84", &song).expect("said").is_err());
+        assert!(said("keep only bars 1 to 84", &song).expect("said").is_err());
+        assert!(said("delete bars 90 to 96", &song).expect("said").is_err());
+        assert!(said("delete everything after bar 84", &song).expect("said").is_err());
+    }
+
+    #[test]
+    fn cut_bars_offers_both_and_moves_bars() {
+        let proj = project(24);
+        let del = edit(DELETE, (9, 16), 24);
+        let both = Times.choices(&del, &proj, "cut bars 9 to 16");
+        assert_eq!(both.len(), 2);
+        assert_eq!((do_of(&both[0]), do_of(&both[1])), (DELETE, CLEAR));
+        assert_eq!(Times.choices(&del, &proj, "delete bars 9 to 16").len(), 1);
+        assert_eq!(now(&[Time::But(272.0, 304.0)], (69, 76)), Some((1, 8)));
+        assert_eq!(now(&[Time::But(272.0, 304.0)], (1, 8)), None);
+        assert_eq!(now(&[Time::Out(32.0, 64.0)], (17, 24)), Some((9, 16)));
+        assert_eq!(before(&["-time but 272 304"], 0.0, 20.0), Some((272.0, 292.0)));
+        assert_eq!(before(&["-time 32 64"], 28.0, 48.0), None);
+        assert!(since(&[edit(KEEP, (69, 76), 84)]).contains("bar 69 is bar 1 now, bar 76 is bar 8"));
+        assert!(since(&[edit(DELETE, (9, 16), 84)]).contains("bar 17 is bar 9 now"));
+        assert!(since(&[edit(DELETE, (77, 84), 84)]).is_empty());
+    }
+}

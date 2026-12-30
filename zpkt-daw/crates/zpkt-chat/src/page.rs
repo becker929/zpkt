@@ -329,7 +329,13 @@ impl Page {
 
     // ---- the work -------------------------------------------------------------------------------------------------------
 
+    fn song_bars(&self, song: &str) -> Option<i64> {
+        let project = self.talk(song).ok()?.load().ok()?;
+        Some(((project.end_beat() / BAR).ceil() as i64).max(1))
+    }
+
     fn begin(self: &Arc<Page>, job: Job, work: impl FnOnce(Tell) -> Result<Turn, Wrong> + Send + 'static) -> i64 {
+        let song = job.song.clone();
         let id = {
             let mut now = held(&self.now);
             // by the clock, so that no number is used again after a restart: a phone may still wait for an old one
@@ -344,14 +350,23 @@ impl Page {
         };
         let own = self.clone();
         std::thread::spawn(move || {
+            let with_bars = |what: &str, turn: &Turn| {
+                let mut take = own.take(&turn.row());
+                if matches!(what, "edits" | "whole" | "done")
+                    && let Some(bars) = own.song_bars(&song)
+                {
+                    take["song_bars"] = bars.into();
+                }
+                take
+            };
             let tell = |what: &str, turn: &Turn| {
                 if what == "passed" {
                     own.goes_on(id, turn);
                 }
-                own.told(id, json!({"what": what, "take": own.take(&turn.row())}), false);
+                own.told(id, json!({"what": what, "take": with_bars(what, turn)}), false);
             };
             let last = match catch_unwind(AssertUnwindSafe(|| work(&tell))) {
-                Ok(Ok(turn)) => json!({"what": "done", "take": own.take(&turn.row())}),
+                Ok(Ok(turn)) => json!({"what": "done", "take": with_bars("done", &turn)}),
                 Ok(Err(why)) => json!({"what": "failed", "why": why.why}),
                 Err(_) => json!({"what": "failed", "why": "This went wrong in zpkt"}), // the page has to hear of it
             };
