@@ -33,6 +33,7 @@ class Case:
     before: str = ""  # said long ago
     done: tuple[dict[str, Any], ...] = ()  # edits of the message before it, which are in the song
     versions: bool = False  # `want` has the versions that it should offer, in their order
+    or_so: tuple[tuple[str, ...], ...] = ()  # other versions that are as right
 
 
 def whole(track: str, *spans: tuple[int, int]) -> tuple[str, ...]:
@@ -63,7 +64,8 @@ CASES = [
     Case("put all hats in a group called Hats, and turn that group down 2 dB", ("+group Hats", "Hat Closed.group=Hats", "Hat Open.group=Hats", "Hat Pedal.group=Hats", "Hats.volume=-2dB")),
     Case("take the siren out in bars 41 to 48", [("Siren: cut 160 192",), ("Siren.on@ 0:on 160:off 192:on",)]),
     # and clips by the beat (zpkt.daw.chat_beats), much as they were said on December 29, 2026
-    Case("Try starting the vox shout clips on different beats in the first measure: 2, 3, 4", [(f"Vox Shout: move 156 384 to {at}",) for at in (1, 2, 3)], versions=True),
+    Case("Try starting the vox shout clips on different beats in the first measure: 2, 3, 4", [(f"Vox Shout: move 156 384 to {at}",) for at in (1, 2, 3)], versions=True,
+         or_so=tuple((f"Vox Shout: move 156 384 to {at}",) for at in (157, 158, 159))),  # they begin in bar 40, so its first measure may be that one
     Case("start the vox spoken on beat 3", ("Vox Spoken: move 288 352 to 290",)),
     Case("shift the riser half a beat earlier", ("Riser: move 128 384 to 127.5",)),
     Case("Mute the pad. Also shift the two vox shout clips so that the first starts on the downbeat of bar 41", ("Pad.on=false", "Vox Shout: move 156 384 to 160")),
@@ -165,7 +167,8 @@ def main() -> None:
             ways = [case.want] if isinstance(case.want, tuple) else case.want
             got = [look(edits.apply(now, lines), mix["bars"]) for lines in each]
             wanted = [look(made_of(now, way), mix["bars"]) for way in ways]
-            fits = got == wanted if case.versions else got[0] in wanted
+            also = [look(made_of(now, way), mix["bars"]) for way in case.or_so]
+            fits = got in (wanted, also) if case.versions else got[0] in wanted
             right, all_ = right + (fits and bool(ways)), all_ + bool(ways)
             told = [row["says"] for row in offered] or [chat_words.in_plain(e) for e in made]
             mark = "look " if not ways else "right" if fits else "WRONG"

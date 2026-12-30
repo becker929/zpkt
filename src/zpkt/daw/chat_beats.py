@@ -20,13 +20,14 @@ which something sounds new.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import re
 from collections.abc import Sequence
 from typing import Any
 
-from zpkt.daw import chat_checks, chat_ears, chat_words
+from zpkt.daw import chat_checks, chat_ears, chat_words, say_several
 from zpkt.daw.chat_kinds import Edit, Kind
 from zpkt.daw.model import Clip, Project, ProjectError
 from zpkt.daw.words import BAR
@@ -58,6 +59,15 @@ BACK = re.compile(
 PLACES = re.compile(r"\bbeats?\b", re.I)
 WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "first": 1, "second": 2, "third": 3, "fourth": 4}
 MOVES = ("shift", "move")
+THE_CLIPS = re.compile(  # and not "the clips of the pad", which has a # for each letter of a track's name
+    r"\b(?:the|those|these|both|two|three|four)\s+(?:(?:two|three|four|new|copied|moved)\s+)?(?:clips|copies)\b(?! (?:of|in|on|from) (?:the )?#)"
+    r"|\b(?:the|that|this)\s+(?:(?:new|copied|moved)\s+)?(?:clip|copy)\b(?! (?:of|in|on|from) (?:the )?#)",
+    re.I,
+)
+THEM = re.compile(r"\b(?:them|they|those|these)\b", re.I)
+EVERY = re.compile(r"\b(?:all|every|each|whole|entire|everything)\b", re.I)
+FIRST_BAR = re.compile(r"\b(?:first|1st) (?:measure|bar)\b(?! (?:of|in) (?!the (?:song|track|arrangement)\b))", re.I)
+NEAR_THE_START = 8  # bars: for clips that begin in these, "the first measure" is bar 1 of the song
 
 
 class Beats(Kind):
@@ -78,18 +88,23 @@ class Beats(Kind):
             if last
             else "No clip was moved so far, so there is no move to take back. When the message wants that, say so, and say where the clips are."
         )  # fmt: skip
+        put = song.get("put") or {}
+        those = "; ".join(f'"track":{json.dumps(name, ensure_ascii=False)},"bars":{json.dumps(bars)}' for name, bars in put.items())  # fmt: skip
+        mine = f'"The clips" or "those clips" are those that your last edits put there, and not the others of that track. Write them so: {those}.' if put else '"The clips" are all of T.'  # fmt: skip
+        some = ',"bars":' + json.dumps(next(iter(put.values()))) if put else ""
         return f"""{{"do":"shift","track":T,"by":1}}  the clips of T begin that many beats later. "by":-1 is earlier, 0.5 is half a beat and 4 a bar. Clips can go to any beat
 "to":[1,2] in place of "by": the first of these clips begins at bar 1, beat 2, and the others keep their distance to it.
 Which clips: "clip":[5,3] only the one that begins at bar 5, beat 3. "bars":[1,8] those that begin in these bars. Neither of them: all of T.
 "tracks" may be there in place of "track", also as a list of names. They move together. "copy":true leaves the clips where they are, and puts copies there.
 {back}
-"The clips" or "those clips" are those that your last edit put there. Without such an edit they are all of T.
+{mine}
+"The first measure" is bar 1 of the song, so its beat 2 is "to":[1,2]. Only for clips that begin after bar {NEAR_THE_START} it is the bar that they begin in.
 Several clips of a track move in one edit: "to" is the place of the first of them. Never send two edits that go to the same place.
 When the message has several places to try, each is one meaning, with a line before its edit. Each begins from the song as it is now:
 {{"do":"reading","says":"start on beat 2"}}
-{{"do":"shift","track":T,"to":[1,2]}}
+{{"do":"shift","track":T{some},"to":[1,2]}}
 {{"do":"reading","says":"start on beat 3"}}
-{{"do":"shift","track":T,"to":[1,3]}}"""
+{{"do":"shift","track":T{some},"to":[1,3]}}"""
 
     def edits(self, raw: Edit, project: Project, song: Row) -> list[Edit]:
         if raw["do"] == "shift_back":
@@ -155,6 +170,9 @@ When the message has several places to try, each is one meaning, with a line bef
         spans = [[int(a), int(b)] for a, b in chat_words.SPAN.findall(message)]
         if "by" in raw and edit.get("those") and spans and list(edit["those"]) not in spans:
             return f"you didn't say {_bars(edit['those'])}"
+        bar, own = (chat_words.bar_and_beat(max(0.0, at))[0] for at in (edit["from"] + by, edit["from"]))
+        if by and beats and bar == own != 1 and FIRST_BAR.search(message):
+            return f"you said the first measure, and this is bar {bar}, where {'it begins' if edit['clips'] == 1 else 'they begin'}"
         some = [_cost(edit, project), _stays(project, edit)]
         return ". ".join(why for why in some if why)
 
@@ -170,11 +188,14 @@ When the message has several places to try, each is one meaning, with a line bef
             return {**edit, "placed": True}
         return {k: v for k, v in edit.items() if k != "bars"}
 
-    def readings(self, message: str, meant: list[tuple[str, list[str]]]) -> list[tuple[str, list[str]]]:
-        """Two post hoc model adapters. Two clips that are sent to the same place would cover each other, so they go there together
-        (`_together`). And "try beats 2, 3 and 4", answered with three moves of the same clips and no names, would end at the
-        last place. So each of them becomes a meaning."""
-        meant = [(says, [_together(text) for text in texts]) for says, texts in meant]
+    def readings(self, message: str, meant: list[tuple[str, list[str]]], project: Project, song: Row) -> list[tuple[str, list[str]]]:  # fmt: skip
+        """Three post hoc model adapters. Two clips that are sent to the same place would cover each other, so they go there together
+        (`_together`). "The clips" are those of the last edits, and "the first measure" is bar 1 (`_as_meant`). And "try beats 2, 3
+        and 4", answered with three moves of the same clips and no names, would end at the last place. So each of them becomes a
+        meaning."""
+        meant = [
+            (says, [_as_meant(message, _together(text), project, song) for text in texts]) for says, texts in meant
+        ]
         if len(meant) != 1 or len(meant[0][1]) != 1:
             return meant
         found, said, broken = chat_words.read(meant[0][1][0])
@@ -347,6 +368,57 @@ def _together(text: str) -> str:
     return "\n".join([*([said] if said else []), *(json.dumps(raw) for raw in out)])
 
 
+def _as_meant(message: str, text: str, project: Project, song: Row) -> str:
+    """The answer with the clips and the bar that the message means. On December 29, 2026, the model moved every clip of a track for
+    "try starting the clips on different beats in the first measure", and on the beats of the bar that they were in."""
+    found, said, _broken = chat_words.read(text)
+    checked = chat_checks.song_of(song)
+    bare = chat_checks.without_names(checked, message, main=False)
+    clips = {t["name"] for t in song["tracks"] if t["kind"] in ("audio", "midi", "group")}
+    names_one = any(name in clips for _a, _b, some in say_several.Message(checked, message).hits for name in some)
+    those = not EVERY.search(bare) and (THE_CLIPS.search(bare) or (THEM.search(bare) and not names_one))
+    beats, out = _beats_said(message) if FIRST_BAR.search(message) else set[float](), list[Edit]()
+    for raw in found:
+        own = raw
+        if raw.get("do") == "shift":
+            with contextlib.suppress(ProjectError, KeyError, TypeError, ValueError):
+                if those:
+                    own = _those(own, project, song)
+                if beats:
+                    own = _in_bar_1(own, beats, project, song)
+        out.append(own)
+    if out == found:
+        return text
+    return "\n".join([*([said] if said else []), *(json.dumps(raw) for raw in out)])
+
+
+def _those(raw: Edit, project: Project, song: Row) -> Edit:
+    """A move of all clips of a track as one of those that the last edits put there."""
+    names, put = _tracks(raw, song), song.get("put") or {}
+    if raw.get("clip") or raw.get("bars") or not all(name in put for name in names):
+        return raw
+    some = list[int]()
+    for name in names:
+        first, last = put[name]
+        bars = [chat_words.bar_and_beat(clip["start"])[0] for clip in _clips(project, name)]
+        there = [bar for bar in bars if first <= bar <= last]
+        if not there or len(there) == len(bars):
+            return raw
+        some += there
+    return {**raw, "bars": [min(some), max(some)]}
+
+
+def _in_bar_1(raw: Edit, beats: set[float], project: Project, song: Row) -> Edit:
+    """A move inside the bar that the clips begin in as one to the same beat of bar 1, if they begin near the start of the song."""
+    spans = [span for name in _tracks(raw, song) if (span := _taken(project, name, raw, song))]
+    first = min(begin for begin, _end, _n in spans)
+    own = chat_words.bar_and_beat(first)[0]
+    bar, beat = chat_words.bar_and_beat(_beat(raw["to"]) if raw.get("to") is not None else first + raw["by"])
+    if not 1 < own <= NEAR_THE_START or bar != own or beat not in beats:
+        return raw
+    return {**{k: v for k, v in raw.items() if k not in ("to", "by")}, "to": [1, int(beat) if beat.is_integer() else beat]}  # fmt: skip
+
+
 def _says(raw: Edit) -> str:
     """A name for one of several places."""
     if raw.get("to") is not None:
@@ -381,6 +453,30 @@ def last_moved(turns: Sequence[Row]) -> Row | None:
         if its and turn["id"] not in gone:
             return {"id": turn["id"], "edits": its}
     return None
+
+
+def put_there(turns: Sequence[Row], tracks: Sequence[str]) -> Row:
+    """The bars in which the last edits put clips, for each of these tracks: {"Vox": [2, 10]}. `turns`: those that stand, the oldest
+    first."""
+    out = Row()
+    for turn in reversed(turns):
+        found = dict[str, list[int]]()
+        for edit in turn["edits"]:
+            if edit["do"] in ("copy", "move"):
+                (a, b), goal = edit["bars"], edit["goal"]
+                first, last = goal, goal + b - a
+            elif edit["do"] == "repeat":
+                first, last = edit["goal"], edit["into"][1]
+            elif edit["do"] == "shift" and "from" in edit:
+                first = chat_words.bar_and_beat(max(0.0, edit["from"] + edit["beats"]))[0]
+                last = math.ceil(round((edit["until"] + edit["beats"]) / BAR, 6))
+            else:
+                continue
+            found[edit["track"]] = [*found.get(edit["track"], []), first, last]
+        for name, bars in found.items():
+            if name in tracks and name not in out:
+                out[name] = [min(bars), max(bars)]
+    return out
 
 
 def _back(project: Project, song: Row) -> list[Edit]:

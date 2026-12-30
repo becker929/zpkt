@@ -78,7 +78,7 @@ pub trait Kind: Sync {
         edit
     }
     /// The meanings of a message (`words::readings`), for a kind that knows better which ones there are.
-    fn readings(&self, _message: &str, meant: Vec<Meaning>) -> Vec<Meaning> {
+    fn readings(&self, _message: &str, meant: Vec<Meaning>, _project: &Project, _song: &Row) -> Vec<Meaning> {
         meant
     }
     /// What the person has to say yes to before it is made, or "". For what they would miss.
@@ -140,8 +140,8 @@ impl Needed {
         format!("\n\n{MORE}{each}{clips}")
     }
 
-    pub fn readings(&self, message: &str, meant: Vec<Meaning>) -> Vec<Meaning> {
-        self.told.iter().fold(meant, |meant, kind| kind.readings(message, meant))
+    pub fn readings(&self, message: &str, meant: Vec<Meaning>, project: &Project, song: &Row) -> Vec<Meaning> {
+        self.told.iter().fold(meant, |meant, kind| kind.readings(message, meant, project, song))
     }
 
     pub fn ways(&self, message: &str, song: &Row) -> Vec<String> {
