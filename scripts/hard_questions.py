@@ -6,6 +6,7 @@ in three wordings (scripts/data/hard_questions.json).
     uv run python -m scripts.hard_questions run --bad                    # with recorded wrong ones. The judge has to find each
     uv run python -m scripts.hard_questions plan                         # what asking would cost. Nothing is sent
     uv run python -m scripts.hard_questions run --ask deepseek sonnet --most 2 --out FOLDER         # asks both
+    uv run python -m scripts.hard_questions again --of FOLDER            # the same answers of the models, with today's chat and marks. Free
     uv run python -m scripts.hard_questions table --of FOLDER FOLDER     # the tables of earlier runs again. Free
 
 **What counts as a pass was written before any model had answered.** Each question says it in words (`pass`) and for code (`must`,
@@ -28,7 +29,9 @@ more, and the model may look things up. Seven questions can't be known without a
 that it can't see it ("unseen"), and the table counts them apart. So two views are compared by the other 68.
 
 **All of it is kept** in `--out`: for each question what was asked, all that the model was sent, each look with what it found, and
-every answer. `answers.md` there has the answers of the models side by side.
+every answer. `answers.md` there has the answers of the models side by side. So `again` can give an earlier run's answers to the chat
+once more, after the chat or a check was changed. It tells which are judged otherwise. A model might answer other instructions in
+another way: that shows only when it is asked again.
 
 The fields of a question:
 
@@ -61,6 +64,8 @@ import time
 import traceback
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import asdict, dataclass, field, replace
+from functools import partial
+from itertools import product
 from pathlib import Path
 from typing import Any
 
@@ -92,6 +97,7 @@ THINKS = {
     "sonnet": 900,
     "sonnet-long": 10_000,
 }  # tokens of an answer with its thoughts. A guess, until a run has shown it
+NEW_ASK = "the chat asks more than it did then"
 NAMED = re.compile(r"\{(\*?)([a-z_0-9]+)\}")
 
 
@@ -238,6 +244,32 @@ def looks(faults: Sequence[Row]) -> Iterator[list[Row]]:
         chat_sees.look = real
 
 
+class Again:
+    """A door that asks nobody: it gives what a model answered in an earlier run, to the same question. So the chat and the marks of
+    today can be tried on it for free. What the chat asks beyond that has no answer."""
+
+    def __init__(self) -> None:
+        self.left = list[Row]()
+
+    def begin(self, asked: Sequence[Row]) -> None:
+        self.left = list(asked)
+
+    def warm(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+    def ask_all(self, _minds: Any, _rules: str, _song: str, each: Sequence[Any]) -> list[Any]:
+        return [self._next() for _turns in each]
+
+    def _next(self) -> openrouter.Answer | openrouter.Failed:
+        row = self.left.pop(0) if self.left else {"failed": NEW_ASK}
+        if "failed" in row:
+            return openrouter.Failed(row["failed"])
+        return openrouter.Answer(row["answer"], row["by"], row["host"], 0.0, 0.0, 0.0)
+
+
 # ---- one question ------------------------------------------------------------------------------------------------------
 
 
@@ -312,6 +344,13 @@ class Asker:
         self.session.talk._put_back(json.dumps(data, ensure_ascii=False).encode())
         assert self.names
         self.names.read(self.session.song())
+
+    def again(self, q: Row, then: Got) -> Got:
+        """The same answers of the model, with the chat and the marks as they are now. What it cost and took is that of then."""
+        self.session.door.begin(then.asked)
+        got = self.ask(q, then.wording - 1, then.model)
+        got.dollars, got.seconds = then.dollars, then.seconds
+        return got
 
     def ask(self, q: Row, wording: int, model: str = "recorded", bad: bool = False, judged: bool = True) -> Got:
         q = as_asked(q, self.which, "looks" in self.session.talk.rig.daw_chat_tells)
@@ -427,6 +466,25 @@ def earlier(folders: Sequence[Path]) -> list[Got]:
     return [settled(Got(**{"view": "looks", **row})) for row in rows]
 
 
+def told_short(got: Got, most: int = 260) -> str:
+    """An answer in a line. One that isn't right has why, what it did and what it said below that."""
+    cut = lambda text: text if len(text) <= most else f"{text[: most - 4]} ..."  # noqa: E731
+    out = [f"{got.verdict:10} {got.model:8} {got.id:12} {got.say[:70]}", *(f"           - {why}" for why in got.why)]
+    if got.verdict != "right":
+        out += [f"           made: {cut(' | '.join(got.lines))}"] if got.lines else []
+        out += [f"           {one['name']}: {cut(' | '.join(one['lines']))}" for one in got.offered]
+        out += [f"           said: {cut(' / '.join(got.answer.splitlines()))}"] if got.answer else []
+    return "\n".join(out)
+
+
+def other(then: Sequence[Got], now: Sequence[Got]) -> str:
+    """Which answers are judged otherwise than before, a line for each."""
+    key = lambda row: (row.view, row.names, row.model, row.id, row.wording)  # noqa: E731
+    was = {key(row): row.verdict for row in then}
+    out = [f"{was[key(row)]:10} -> {row.verdict:10} {row.model:8} {row.id:12} {row.say[:70]}" for row in now if was[key(row)] != row.verdict]  # fmt: skip
+    return "\n".join([f"{len(out)} of {len(now)} are judged otherwise than then.", *out])
+
+
 def answers(held: Row, rows: Sequence[Got]) -> str:
     """Each question with what the models answered, to be read."""
     out = ["# The hard questions, and what was answered"]
@@ -511,7 +569,7 @@ def cost(rows: Sequence[Got], model: str) -> tuple[float, float]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", choices=("read", "run", "plan", "table"))
+    p.add_argument("what", choices=("read", "run", "plan", "table", "again"))
     p.add_argument("--file", type=Path, default=SONG, help="the song in tones, for a run without --project")
     p.add_argument("--project", help="the song itself, in a copy")
     p.add_argument("--kinds", nargs="+", default=[], help="only these kinds")
@@ -520,7 +578,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--times", type=int, default=1)
     p.add_argument("--names", nargs="+", choices=("then", "now"), default=["then"], help="the tracks' names: of December 29, 2026, or as the song has them now")  # fmt: skip
     p.add_argument("--view", nargs="+", choices=tuple(VIEWS), default=["off"], help="how much of the song the model is told: " + "; ".join(f"{key}: {what}" for key, what in VIEWS.items()))  # fmt: skip
-    p.add_argument("--of", nargs="+", type=Path, default=[], metavar="FOLDER", help="for `table`: the --out of earlier runs, side by side")  # fmt: skip
+    p.add_argument("--of", nargs="+", type=Path, default=[], metavar="FOLDER", help="for `table` and `again`: the --out of earlier runs")  # fmt: skip
     p.add_argument("--ask", nargs="+", choices=tuple(MODELS), default=[], help="ask these models, which costs money")
     p.add_argument("--bad", action="store_true", help="without --ask: the recorded wrong answers")
     p.add_argument("--part", default="1/1", help="2/4: the second quarter of the questions, to run several at once")
@@ -539,6 +597,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if args.what == "plan":
         args.ask, args.bad = [], False
+    if again := args.what == "again":
+        args.ask = []
     n, of = map(int, args.part.split("/"))
     some, began, rows = picked(held, args.kinds, args.only)[n - 1 :: of], time.time(), list[Got]()
     with sessions.a_folder(args) as folder, contextlib.ExitStack() as last:
@@ -557,24 +617,30 @@ def main(argv: Sequence[str] | None = None) -> int:
             if time.time() - began > args.minutes * 60:
                 raise sessions.Stopped(f"{args.minutes:g} minutes are up")
 
-        first, asker, code = (song / PROJECT).read_bytes(), None, 0
+        first, asker, code, old = (song / PROJECT).read_bytes(), None, 0, list[Got]()
         try:
-            for view, names in ((view, names) for view in args.view for names in args.names):
+            old += [row for row in earlier(args.of) if any(q["id"] == row.id for q in some)] if again else []
+            ways = dict.fromkeys((row.view, row.names) for row in old) if again else list(product(args.view, args.names))  # fmt: skip
+            for view, names in ways:
                 if asker:
                     asker.session.end()
                 (song / PROJECT).write_bytes(first)
                 print(f"View {view!r}, {VIEWS[view]}. Besides the tracks it tells: {tells(view) or 'nothing'}")
-                door = openrouter.Door(_key()) if args.ask else sessions.Recorded()
+                door = Again() if again else openrouter.Door(_key()) if args.ask else sessions.Recorded()
                 asker = Asker(held, song, door, may, names, view)
                 asker.session.needs = sessions.FREE_GB if args.project else 0.0
                 each = [(q, n) for _time in range(args.times) for q in some for n in range(args.wordings if args.ask else 1)]  # fmt: skip
-                for q, wording, model in ((*one, model) for one in each for model in args.ask or ["recorded"]):
-                    got = asker.ask(q, wording, model, args.bad, args.what == "run")
+                jobs = [partial(asker.ask, q, n, model, args.bad, args.what != "plan") for q, n in each for model in args.ask or ["recorded"]]  # fmt: skip
+                if again:
+                    by = {q["id"]: q for q in some}
+                    jobs = [partial(asker.again, by[row.id], row) for row in old if (row.view, row.names) == (view, names)]  # fmt: skip
+                for job in jobs:
+                    got = job()
                     rows.append(got)
                     if args.out and args.ask:  # paid for, so it is kept at once
                         save(args.out, held, rows)
-                    if args.what == "run":
-                        print(f"{got.verdict:10} {got.model:8} {got.id:12} {got.say[:70]}{''.join(chr(10) + '           - ' + why for why in got.why)}", flush=True)  # fmt: skip
+                    if args.what != "plan":
+                        print(told_short(got), flush=True)
         except sessions.Stopped as why:
             print(f"\nStopped: {why}")
         except Exception:  # what it cost and what came of it so far is told all the same
@@ -599,6 +665,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return code
     if rows:
         print(f"\n{table(held, rows)}")
+    if again:
+        print(other(old, rows))
     print(f"${spent:.4f}, {time.time() - began:.0f} s in all")
     return code
 

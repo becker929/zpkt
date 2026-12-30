@@ -7,7 +7,7 @@ A step of a session (scripts/sessions.py) says it in `must`, a list of rows with
     {"only": WHO}                       no other track was changed (its clips, switches, levels and devices)
     {"changed": WHO}                    each of these was
     {"no_edit": true}                   nothing was written into the song, not even a line that does nothing
-    {"as": [EDIT, ...]}                 the song sounds as with these edits: the same bars, levels, pans and sends
+    {"as": [EDIT, ...]}                 the song sounds as with these edits: the same bars, levels, pans and sends. A fader counts in the bars with clips
     {"hears": [1, 8]}                   what the answer plays begins in these bars
     {"solos": WHO}                      these tracks have a key of their own, and each of them has a sound
     {"names": WHO}                      the answer names these tracks. "no_others": true, and no other one
@@ -15,7 +15,7 @@ A step of a session (scripts/sessions.py) says it in `must`, a list of rows with
     {"says": PATTERN}                   the answer's words, as a regular expression. Also "says_not"
     {"no_doubts": true}                 it is said without a doubt
     {"any": [[...], [...]]}             one of these lists holds, where more than one answer is right
-    {"level": WHO, "by": [-3, -1]}      each fader moved by so much, or with "to" it stands there. In dB
+    {"level": WHO, "by": [-3, -1]}      each fader moved by so much in all bars with its clips, or with "to" it stands there. In dB
     {"untouched": [1, 8]}               in these bars the same tracks are heard as before, at the same levels
     {"offers": {"first": [EDIT, ...], "also": [[EDIT, ...]], "may": [[EDIT, ...]]}}    versions to choose from, and the song unchanged:
                                         "first" is A, each of "also" is among them, "may" can be, and there is no other. With
@@ -224,12 +224,26 @@ def in_bars(after: After, names: Sequence[str], bars: tuple[int, int]) -> dict[i
 # ---- the song's state --------------------------------------------------------------------------------------------------
 
 
+def by_bar(track: Row, its: Any, field: str, last: int) -> dict[int, float]:
+    """The fader in dB or the side of a track in each bar where it has clips, as an envelope draws it. A bus has them everywhere.
+
+    A fader that goes down "in bars 1 to 8" is down for good, if the track has no other bars."""
+    points = (its.get("moves") or {}).get(field) or [[0.0, its.get(field) or 0.0]]
+    bars = [bar for a, b in track.get("plays") or [] for bar in range(a, b + 1)] or list(range(1, last + 1))
+    middle = np.interp([BAR * (bar - 0.5) for bar in bars], [beat for beat, _at in points], [at for _beat, at in points])  # fmt: skip
+    if field == "volume":
+        middle = np.where(middle > 1e-5, 20 * np.log10(np.maximum(middle, 1e-5)), -99.0)
+    return {bar: round(float(at), 2) for bar, at in zip(bars, middle, strict=True)}
+
+
 def look(song: Project) -> list[Row]:
-    """What a person would call the same song: for each track the bars where it is heard, its level, side, sends and effects."""
-    rows = chat_words.state(song)["tracks"]
+    """What a person would call the same song: for each track the bars where it is heard, its sends and effects, and its level and
+    side bar by bar."""
+    told = chat_words.state(song)
     return [
-        {"name": t["name"], "heard": t["heard"], "db": t["db"], "pan": t["pan"], "sends": t["sends"], "devices": len(its["devices"])}
-        for t, its in zip(rows, song.tracks, strict=True)
+        {"name": t["name"], "heard": t["heard"], "db": by_bar(t, its, "volume", told["bars"]), "pan": by_bar(t, its, "pan", told["bars"]),
+         "sends": t["sends"], "devices": len(its["devices"])}
+        for t, its in zip(told["tracks"], song.tracks, strict=True)
     ]  # fmt: skip
 
 
@@ -246,7 +260,13 @@ def levels(song: Project) -> dict[str, float]:
 def between(rows: Sequence[Row], bars: Sequence[int]) -> list[Row]:
     """What `look` tells, for these bars alone."""
     part = lambda spans: [(max(a, bars[0]), min(b, bars[1])) for a, b in spans if a <= bars[1] and b >= bars[0]]  # noqa: E731
-    return [{**row, "heard": part(row["heard"])} for row in rows]
+    these = lambda each: {bar: at for bar, at in each.items() if bars[0] <= bar <= bars[1]}  # noqa: E731
+    return [{**row, "heard": part(row["heard"]), "db": these(row["db"]), "pan": these(row["pan"])} for row in rows]
+
+
+def _span(each: dict[int, float]) -> str:
+    """The level of these bars in words: -6, or -8 and -6 where it moves."""
+    return " and ".join(f"{db:g}" for db in dict.fromkeys((min(each.values()), max(each.values()))))
 
 
 def _offers(want: Row, after: After) -> str:
@@ -379,10 +399,11 @@ def _one(must: Row, after: After) -> str:
     if kind == "offers":
         return _offers(want, after)
     if kind == "level":
-        then, its = levels(after.before), levels(now)
+        then, its = ({t["name"]: t["db"] for t in look(song)} for song in (after.before, now))
         lo, hi = must.get("by") or must["to"]
-        off = [name for name in who(want, after) if not lo <= its[name] - ("by" in must) * then[name] <= hi]
-        return f"not {'moved by' if 'by' in must else 'at'} {lo:g} to {hi:g} dB: " + _some([f"{n} ({then[n]:g} to {its[n]:g})" for n in off]) if off else ""  # fmt: skip
+        moved = lambda name: [db - ("by" in must) * then[name].get(bar, db) for bar, db in its[name].items()]  # noqa: E731
+        off = [name for name in who(want, after) if not all(lo <= by <= hi for by in moved(name))]
+        return f"not {'moved by' if 'by' in must else 'at'} {lo:g} to {hi:g} dB: " + _some([f"{n} ({_span(then[n])} to {_span(its[n])})" for n in off]) if off else ""  # fmt: skip
     if kind == "rotates":
         then, its, some = levels(after.before), levels(now), who(want, after)
         off = [f"{name} is at {its[name]:g} dB, not {then[some[(n + 1) % len(some)]]:g}" for n, name in enumerate(some)
