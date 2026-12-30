@@ -30,7 +30,7 @@
   async function sounds(t, first, play = false) {
     t.begun = [first, play];
     const turn = t.turn = (t.turn || 0) + 1, want = files(t), hold = Object.values(want).map(f => f.url), far = t.far;
-    const same = t.live && Object.values(want)[0] && t.loopOf === `${Object.values(want)[0].from} ${far} ${t.end}`, here = same ? { ...t.versions } : {};
+    const same = t.live && Object.values(want)[0] && t.loopOf === `${Object.values(want)[0].from} ${far} ${t.end}`, here = same ? Object.fromEntries(Object.entries(t.versions).filter(([k]) => want[k])) : {};
     const one = async key => {
       const f = want[key];
       try { await Player.load(f.url); } catch (e) { if (t.turn === turn) { t.lost = e.message; draw(t); } return; }
@@ -242,7 +242,9 @@
     if (mute(t)) { if (!t.live) unheard(t); return; }
     if (had === JSON.stringify([t.sounds, t.far && t.whole]) || t.far) return;
     const next = t.keys.slice(1).find(k => t.sounds[k.key])?.key;   // the first one that is new to you
-    if (first && next) { t.heard.add(next); t.goes = !!take.in_order; t.at = null; sounds(t, next, true); }
+    const gone = t.begun && !t.sounds[t.begun[0]];   // two versions sounded the same, so it became one edit
+    if (gone && !next) return;
+    if ((first || gone) && next) { t.heard.add(next); t.goes = !!take.in_order; t.at = null; sounds(t, next, true); }
     else if (t.live) sounds(t, t.sounds[Player.on] ? Player.on : t.used);
     else if (t.begun && t.sounds[t.begun[0]]) sounds(t, ...t.begun);   // the first one is still on its way, and these come along
   }
