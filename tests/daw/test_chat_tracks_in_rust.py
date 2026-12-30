@@ -108,7 +108,7 @@ def test_into_a_group_and_out_of_it(ask: Ask, song: Project) -> None:
     assert names(song)[:3] == ["Low end", "Kick", "Pad"] and turn.changed[1] == "Low end 3 dB quieter"
     assert one.say("take the pad out of its group").changed == ["Pad taken out of its group"]
     assert one.say("ungroup low end").changed == ["The group Low end is gone, and its tracks stay"]
-    assert names(song) == ["Kick", "Hats", "Clap", "Tops", "Pad", "Reverb", "Main"]
+    assert names(song) == ["Kick", "Pad", "Hats", "Clap", "Tops", "Reverb", "Main"]
 
 
 def test_no_bars_and_no_master(ask: Ask) -> None:

@@ -310,8 +310,17 @@ fn into_group(project: &mut Project, line: &str, name: &str, group: &str) -> Res
         None if its_own == "group" => (-1, project.by_id(was).map_or_else(|| "main".to_owned(), into_of)),
         None => (-1, its_own),
     };
-    // Behind the last one in the group, or behind all tracks.
-    let behind = into.map(|to| family(project, to).into_iter().max().unwrap_or(to) + 1).unwrap_or_else(|| end(tracks));
+    // Behind the last one in the group, or behind the group that it leaves, which may lie in others itself.
+    let outermost = {
+        let mut now = was;
+        while let Some(next) = project.by_id(now).and_then(|group| group["group"].as_i64()).filter(|next| *next != -1) {
+            now = next;
+        }
+        tracks.iter().position(|track| id(track) == now)
+    };
+    let behind = into
+        .or(outermost)
+        .map_or_else(|| end(tracks), |group| family(project, group).into_iter().max().unwrap_or(group) + 1);
     let goes = its.iter().filter(|place| **place < behind).count();
     let (mut moved, mut stay) = (Vec::new(), Vec::new());
     for (place, track) in std::mem::take(project.tracks_mut()).into_iter().enumerate() {
@@ -647,7 +656,7 @@ mod tests {
         let song = made(&["Bass.group=Drums", "Ride.group=Drums", "Kick.group=none"]);
         assert_eq!(song[..5], ["Drums > main", "Hats > Drums", "Tops > Drums", "Bass > Drums", "Ride > Bass"]);
         assert_eq!(song[5..], ["Kick > main", "Verb > main", "Main > none"]);
-        assert_eq!(made(&["Tops.group=none"])[4..6], ["Tops > main", "Ride > Bass"]);
+        assert_eq!(made(&["Tops.group=none"])[3..6], ["Tops > main", "Ride > Bass", "Bass > main"]);
         assert_eq!(made(&["-group Tops"])[3], "Ride > Bass");
         assert_eq!(ways(&self::made(&["-group Tops"]))[3], "Ride > Drums");
         assert_eq!(text(&self::made(&["-group Tops"]).tracks()[3], "out"), "group");
