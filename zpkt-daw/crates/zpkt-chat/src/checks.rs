@@ -14,7 +14,7 @@ use zpkt_words::rx::{Hit, Rx, escaped};
 use zpkt_words::say_several::Song;
 use zpkt_words::{No, Project, Row, no, planlog, py, rx};
 
-use crate::ears::pair;
+use crate::ears::{self, pair};
 use crate::words::{alike, places, rows, track_of, tracks};
 
 /// "the drop", "second verse", "in chorus 2". Not "drop 2 dB".
@@ -262,6 +262,70 @@ pub fn all_off(asked: &str, state: &Row, now: &Row, edits: &[Edit]) -> Vec<Edit>
         return vec![];
     }
     on.into_iter().filter(|name| !stays(name)).map(|name| does_to("mute", name)).collect()
+}
+
+/// The tracks that a common word means: "vocals" is each voice, and "fills" each track with a fill in its name. Nothing if it is no
+/// such word, or if it is one track's name: "mute bass" is about Bass, and not about Sub bass.
+fn of_a_kind(state: &Row, word: &str) -> Vec<String> {
+    let many = word.ends_with('s') && !word.ends_with("ss");
+    if !many && tracks(state).iter().any(|t| text(t, "name").to_lowercase() == word) {
+        return vec![];
+    }
+    let part = planlog::role(word);
+    let root = if many { &word[..word.len() - 1] } else { word };
+    let by_name = Rx::new(format!(r"(?i)\b{}s?\b", escaped(root)));
+    let fits = |t: &&Value| {
+        py::truthy(get(t, "plays"))
+            && !helper().has(text(t, "name"))
+            && (by_name.has(text(t, "name")) || part.is_some_and(|part| text(t, "role") == part))
+    };
+    tracks(state).iter().filter(fits).map(|t| text(t, "name").to_owned()).collect()
+}
+
+/// For "mute vocals and kick" the tracks of each kind, else nothing. A bare word means all of its kind. "Mute the kick" may be the
+/// one that is heard, and "mute Vocals" is a track of that name: those are left to the model.
+pub fn kinds_muted(asked: &str, state: &Row) -> Vec<Vec<String>> {
+    let mutes = rx!(concat!(
+        r"\A(?:\W*(?i:(?:(?:please|now|ok(?:ay)?|just|can you|could you)\W+)*mute)\s+(?P<what>[a-z]+(?:(?:\s*,\s*and\s+|\s*(?:,|&|\+)\s*|\s+and\s+)[a-z]+)*",
+        r"|(?:all|the|my|all the|all my)\s+(?P<many>[a-z]+))(?:\s+(?:in|from|for|over)\s+bars?\s+\d+(?:\s*(?:-|\x{2013}|to)\s*\d+)?)?(?:\W+(?:please|now|too))*\W*)\z"
+    ));
+    let Some(said) = mutes.find(asked) else { return vec![] };
+    let what = said.name("what").unwrap_or_default();
+    let words = match said.name("many") {
+        Some(many) if !(rx!(r"[^s]s\z").has(many) || what.starts_with("all")) => return vec![],
+        Some(many) => vec![many.to_owned()],
+        None => rx!(r"\s*,\s*and\s+|\s*[,&+]\s*|\s+and\s+")
+            .sub(what, |_| "\n".into())
+            .split('\n')
+            .map(str::to_owned)
+            .collect(),
+    };
+    let found: Vec<_> = words.iter().map(|word| of_a_kind(state, word)).collect();
+    if found.iter().all(|some| !some.is_empty()) { found } else { vec![] }
+}
+
+/// A post hoc adapter for "mute vocals and kick", where a model left "Vocals leftover" on, and "mute fills", where it muted one of
+/// three. The mutes that are still missing. `now`: the song with these edits.
+pub fn all_of_a_kind(asked: &str, state: &Row, now: &Row, edits: &[Edit]) -> Vec<Edit> {
+    let kinds = kinds_muted(asked, state);
+    let Some(first) = edits.first().filter(|_| !kinds.is_empty()) else { return vec![] };
+    let bars = first.get("bars").filter(|bars| !bars.is_null());
+    if edits.iter().any(|e| !does_so(e, "mute") || e.get("bars").filter(|bars| !bars.is_null()) != bars) {
+        return vec![];
+    }
+    let (from, to) = bars.and_then(pair).unwrap_or((1, now.get("bars").and_then(Value::as_i64).unwrap_or(1)));
+    let on = |name: &str| {
+        let its = tracks(now).iter().rev().find(|t| text(t, "name") == name);
+        its.is_some_and(|t| ears::within(get(t, "heard"), from, to))
+    };
+    let mut seen = HashSet::new();
+    let left = kinds.iter().flatten().filter(|name| seen.insert(name.as_str()) && on(name));
+    left.map(|name| {
+        let mut mute = does_to("mute", name);
+        mute.extend(bars.filter(|bars| py::truthy(bars)).map(|bars| ("bars".to_owned(), bars.clone())));
+        mute
+    })
+    .collect()
 }
 
 fn helper() -> &'static Rx {

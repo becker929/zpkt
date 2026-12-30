@@ -438,7 +438,30 @@ each track as its own option
 two or three quick takes on the drop
 now the old kick should be louder, and Pad 2 too
 call the perc loop Shaker
-perc loop up 2 dB""".splitlines()
+perc loop up 2 dB
+What is currently audible? How many tracks contain a kick
+hats down 2 dB. mute the pad
+Which ones are playing? And which are muted?
+who is heard! solo it\n""".splitlines()
+KINDS = """Mute vocals and kick
+Mute fills.
+okay, now mute the fills please
+mute all vocals
+mute vocals
+mute Vocals
+mute bass
+mute the kick
+mute the old kick
+mute the fills except the Fill loop
+mute vocals and lower the kick
+mute it
+mute hats, claps, and pads
+can you mute vocals + kick & fills in bars 3 – 4 too?
+mute the bass
+mute my kicks from bar 2
+please mute all the vocals now
+mute hats and
+MUTE vocals,kick""".splitlines()
 LISTS: list[list[Row]] = [
     [],
     [{"message": "how many are audible?", "edits": [], "said": "x", "here": True, "listed": ["Pad", "Hats", "Clap"], "versions": []}],
@@ -449,7 +472,7 @@ LISTS: list[list[Row]] = [
 ]  # fmt: skip
 
 
-def alone(text: str, project: Project, state: Row, before: list[Row], bars: tuple[int, int], now: str, made: list[Row]) -> Any:  # fmt: skip
+def alone(text: str, project: Project, state: Row, before: list[Row], bars: tuple[int, int], now: str, made: list[Row], shut: list[str]) -> Any:  # fmt: skip
     names = [t["name"] for t in state["tracks"]]
     given, what = chat_order.given(before, names), chat_heard.wanted(text, state, before)
     try:
@@ -458,23 +481,40 @@ def alone(text: str, project: Project, state: Row, before: list[Row], bars: tupl
         meant = f"NO {why}"
     place = chat_play.wanted(text, state)
     return as_json([
-        place and [min(n, 2**63 - 1) if n else n for n in place], what, chat_heard.answer(what, state, bars) if what else None, chat_heard.put_right(text, state),
+        place and [min(n, 2**63 - 1) if n else n for n in place], what, chat_heard.answer(what, state, bars, shut) if what else None, chat_heard.put_right(text, state),
         [chat_solo.wanted(text, state), bool(chat_solo.IN_ORDER.search(text))], chat_solo.bars_of(text, state, 8),
         chat_solo.tracks_of(text, state, bars, given), given, meant, chat_tracks.now_called(text, state), chat_checks.options(text),
         chat_checks.of_all(text), chat_checks.all_on(text, project, made), chat_checks.all_off(text, state, state, made), chat_words.busiest(state),
+        chat_heard.also_asked(text, state, bars), chat_checks.kinds_muted(text, state), chat_checks.all_of_them(text, state, state, made),
     ])  # fmt: skip
 
 
 def test_what_needs_no_model_is_the_same(door: Door, songs: list[Project]) -> None:
-    said = [*PLAYS, *EDITS, *SOLOS, *NO_SOLOS, *COUNTED, *OTHER, *HEARD, *MORE]
+    said = [*PLAYS, *EDITS, *SOLOS, *NO_SOLOS, *COUNTED, *OTHER, *HEARD, *MORE, *KINDS]
     songs[1].track("Hats")["was"], songs[1].track("Pad")["was"], songs[1].track("Kick")["was"] = "Perc loop", "Pad 2", "Kick"  # fmt: skip
     for n, text in enumerate([*itertools.chain(*zip(*[said] * 20, strict=True)), *(words for words, _ in everyday()), *MESSAGES]):  # fmt: skip
         song, before, sections = songs[n % 5], LISTS[n // 5 % 5], SECTIONS[n % 3]
         state = {**chat_words.state(song), "sections": {name: (a, b) for name, (a, b) in sections.items()}}
         bars, now = ((1, 4), (9, 16), (1, 24), (13, 13))[n % 4], ("", "Clap", "Pad")[n % 3]
         made: list[Row] = [[], [{"do": "mute", "track": "Kick"}], [{"do": "unmute", "track": "Hats"}]][n // 2 % 3]
-        got = door.ask("alone", project=of(song), text=text, before=before, sections=sections, bars=bars, alone=now, edits=made)  # fmt: skip
-        assert got == alone(text, song, state, before, bars, now, made), (n, text)
+        shut = ["Pad", "Clap"][: n % 3]
+        got = door.ask("alone", shut=shut, project=of(song), text=text, before=before, sections=sections, bars=bars, alone=now, edits=made)  # fmt: skip
+        assert got == alone(text, song, state, before, bars, now, made, shut), (n, text)
+
+
+def test_a_bare_word_means_all_of_its_kind(door: Door, songs: list[Project]) -> None:
+    song, sound = songs[0], songs[0].track("Kick")
+    for n, name in enumerate(("Old kick", "Kick mid", "Vocals", "Vocals leftover", "Reference vocals", "Eggman and Subaru fills", "Fill loop", "Bass", "Sub bass")):  # fmt: skip
+        song.data["tracks"].insert(0, {**sound, "id": 900 + n, "name": name, "on": name != "Kick mid"})
+    state = chat_words.state(song)
+    for text in KINDS:
+        for made in ([], [mute("Vocals")], [mute("Vocals", 1, 4), mute("Old kick", 1, 4)], [mute("Vocals", 1, 4), mute("Pad")], [level("Pad", -1)]):  # fmt: skip
+            got = door.ask("alone", project=of(song), text=text, before=[], bars=(1, 24), alone="", edits=made, shut=[])
+            assert got == alone(text, song, state, [], (1, 24), "", made, []), (text, made)
+    assert chat_checks.kinds_muted("mute vocals and fills", state) == [
+        ["Vocals leftover", "Vocals"],
+        ["Fill loop", "Eggman and Subaru fills"],
+    ]
 
 
 def test_what_a_message_can_mean_is_read_alike(door: Door) -> None:
@@ -857,6 +897,19 @@ def pad_late(side: Side) -> None:
     side.song.save()
 
 
+def with_gates(side: Side) -> None:
+    """One on the pad, that lets nothing through, and one on the clap, that does. The pad's sound is silence, so no real gate is needed."""
+    with_a_compressor(side)
+    pad, still = side.song.track("Pad"), side.song.dir / "still.wav"
+    sf.write(still, np.zeros((44100, 2)), 44100, subtype="FLOAT")
+    pad["devices"][0] |= {"name": "Noise Gate", "on": True}
+    side.song.track("Clap")["devices"].append({**pad["devices"][0], "name": "expander"})
+    pad["clips"] = []
+    for bar in range(24):
+        edits.change(side.song, f"Pad: audio {4 * bar} {still}")
+    side.song.save()
+
+
 def with_empty_ones(side: Side) -> None:
     """And the program in Rust changes the tracks for both."""
     side.env |= {"ZPKT_DAW_CHAT_PROGRAM": PROGRAM, "ZPKT_DAW_RUST": "on", "ZPKT_PROGRAM": PROGRAM, "ZPKT_PYTHON": "off"}
@@ -973,6 +1026,9 @@ TALKS: dict[str, tuple[Callable[[], Says], Steps, Callable[[Side], None] | None]
     "who is heard": (always(lines(level("Pad", -1))), [
         ["which tracks are audible?"], ["which ones?"], ["what is muted?"], ["pad down 1 dB"], ["which ones?"], ["which tracks play in bars 3 to 12?"],
         {"text": "how many are audible?", "here": MIDDLE}, {"text": "which ones are muted here?", "here": MIDDLE}, {"text": "bring up the second", "here": MIDDLE}], pad_late),
+    "a shut gate": (always("Kick and Hats. One has a kick."), [
+        {"text": "How many tracks are audible now", "here": MIDDLE}, ["which tracks are audible?"], ["which tracks play in bars 3 to 4?"], ["What is currently audible? How many tracks contain a kick"]], with_gates),
+    "all of a kind": (always(lines(means("one"), mute("Hats"), means("the other"), mute("Clap"))), [["mute hats and claps"], ["--undo"], ["mute hats & claps in bars 3 to 4"], ["mute hats"]], None),
     "several meanings": (always(THE_DRUM), [
         ["unmute the drum"], ["--keep", "b"], ["and less of that"], ["--show", "a bit less of that"], ["--keep", "now"], ["unmute all tracks"], ["--undo"], ["--json", "unmute the drum"],
         {"text": "unmute the drum", "versions": 1}, ["--undo"]], drums_off),

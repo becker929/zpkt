@@ -132,7 +132,7 @@ fn answer(asked: &Value) -> Result<Value, Wrong> {
             json!([
                 play::wanted(said, &state),
                 what.map(|what| format!("{what:?}").to_lowercase()).unwrap_or_default(),
-                what.map(|what| heard::answer(what, &state, bars)),
+                what.map(|what| heard::answer(what, &state, bars, &texts(&asked["shut"]))),
                 heard::put_right(said, &state),
                 [solo::wanted(said, &state), solo::in_order(said)],
                 solo::bars_of(said, &state, 8),
@@ -145,6 +145,9 @@ fn answer(asked: &Value) -> Result<Value, Wrong> {
                 checks::all_on(said, &project(), &edits),
                 checks::all_off(said, &state, &state, &edits),
                 words::busiest(&state),
+                heard::also_asked(said, &state, bars),
+                checks::kinds_muted(said, &state),
+                checks::all_of_a_kind(said, &state, &state, &edits),
             ])
         }
         "readings" => json!(words::readings(&texts(&asked["texts"]))),
