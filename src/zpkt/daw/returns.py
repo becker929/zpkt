@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from zpkt.daw import places
+from zpkt.daw import places, runs
 from zpkt.daw.model import Project, Track, sha
 
 if TYPE_CHECKING:
@@ -75,6 +75,11 @@ def known(project: Project, ret: Track, rate: int) -> int | None:
 
 def keep(project: Project, found: dict[int, int], rate: int) -> None:
     """Write what was measured into the project: the one in hand and the one in its folder."""
+    with runs.alone(project.dir):
+        _keep(project, found, rate)
+
+
+def _keep(project: Project, found: dict[int, int], rate: int) -> None:
     name = key(project)
     held = [project.data]
     try:

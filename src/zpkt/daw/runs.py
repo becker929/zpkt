@@ -10,23 +10,29 @@ process, and a run that died without saying so (its process is gone) reads as "s
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
+import hashlib
 import json
 import os
+import threading
 import time
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import TracebackType
 from typing import Any
 
 from zpkt.ableton_live import config
-from zpkt.daw.model import Project
+from zpkt.daw.model import Project, ProjectError
 
 _behind: ThreadPoolExecutor | None = (
     None  # who writes the records down, where nobody shall wait for it (`write_behind`)
 )
 _ids: set[str] = set()  # of this process's runs
+WAITS_S = 20.0  # for another program that changes the song
+_held = threading.local()  # the songs that this thread is changing
 
 
 def write_behind(on: bool) -> None:
@@ -86,6 +92,40 @@ def find(key: str, file: Path | None = None) -> Project:
     raise KeyError(
         f"no project {key!r}; the projects are {', '.join(sorted(known)) or '(none: zpkt daw new NAME --tempo 128)'}"
     )
+
+
+@contextlib.contextmanager
+def alone(folder: str | Path) -> Iterator[None]:
+    """One program at a time reads a song, changes it and saves it: the chat, an agent's `zpkt daw set`, the one in Rust. Of two
+    at once, the later one would write over what the other did. **The song is read in here**, else it may be an old one.
+
+    The lock is a file on this machine, `<data_dir>/daw/locks/<song>.lock`. It ends with the program, however that ends."""
+    name = hashlib.sha256(str(Path(folder).resolve()).encode()).hexdigest()[:16]
+    mine: set[str] = _held.__dict__.setdefault("songs", set())
+    if name in mine:
+        yield
+        return
+    locks = home() / "locks"
+    locks.mkdir(parents=True, exist_ok=True)
+    file, until = os.open(locks / f"{name}.lock", os.O_RDWR | os.O_CREAT, 0o600), time.monotonic() + WAITS_S
+    try:
+        while True:
+            try:
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() > until:
+                    raise ProjectError(
+                        f"another program has been changing this song for {WAITS_S:g} s, so it stays as it is. Try again"
+                    ) from None
+                time.sleep(0.005)
+        mine.add(name)
+        try:
+            yield
+        finally:
+            mine.discard(name)
+    finally:
+        os.close(file)
 
 
 def _alive(pid: int) -> bool:

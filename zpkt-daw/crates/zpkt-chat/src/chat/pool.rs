@@ -632,7 +632,10 @@ impl Chat {
 
     /// The song is put back as it was, and so is what the turn says of it.
     fn taken_back(&self, own: &mut Turn, old: &[u8]) -> Result<(), Wrong> {
-        self.put_back(old)?;
+        let made = std::fs::read(self.book.song(own.id, &own.kept)).unwrap_or_default();
+        if !self.swap(&made, old)? {
+            self.take_out(&own.row())?; // another program's edit came after it, and stays
+        }
         (own.edits, own.lines, own.changed) = (vec![], vec![], vec![]);
         own.kept.clear();
         self.publish(own);
@@ -950,13 +953,19 @@ impl Chat {
         }
         let done = self.swaps(&mut own, &row, name, old, version.as_ref(), stood && mine, &base, tell, began);
         if let Err(why) = done {
-            // the one that was there stays
-            self.put_back(&now)?;
+            // the one that was there stays, unless another program has changed the song meanwhile: then none is in it
+            let there = std::fs::read(self.dir.join(PROJECT))?;
+            let made = std::fs::read(self.book.song(id, name)).is_ok_and(|made| made == there);
+            let stays = there == now || ((there == base || made) && self.swap(&there, &now)?);
             self.change(id, |to| {
                 let (versions, pool) = (std::mem::take(&mut to.versions), to.pool.take());
                 *to = turn.clone();
                 (to.versions, to.pool) = (versions, pool);
                 to.pool.get_or_insert_default().land = land_of(&row);
+                if stood && !stays {
+                    to.kept = old.into();
+                    (to.edits, to.lines, to.changed) = (vec![], vec![], vec![]);
+                }
             });
             self.save_turn(id)?;
             return Err(why);
@@ -999,7 +1008,9 @@ impl Chat {
             }
             if stands(was) {
                 self.about_to(own, &now)?;
-                if mine { self.put_back(base)? } else { self.take_out(was)? }
+                if !(mine && self.swap(&now, base)?) {
+                    self.take_out(was)?;
+                }
             }
             let known = self.known();
             own.song = if known.is_empty() { own.song_before.clone() } else { known };
@@ -1011,7 +1022,9 @@ impl Chat {
                     (next.edits, next.lines) = (rows(version, "edits"), texts(version, "lines"));
                 }
                 self.about_to(&next, &now)?;
-                self.put_back(base)?;
+                if !self.swap(&now, base)? {
+                    return Err(Wrong::new("another program changed the song just now. Pick again"));
+                }
             }
             if self.made_before(own, name, version)? {
                 self.stands_now(own)?;
