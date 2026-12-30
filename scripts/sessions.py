@@ -205,6 +205,9 @@ class Told:
     dollars: float = 0.0
     seconds: Row = field(default_factory=dict)
     judged_s: float = 0.0
+    versions: list[str] = field(
+        default_factory=list
+    )  # what each does, where it offered several. The first one was judged
 
 
 class Session:
@@ -333,7 +336,8 @@ class Session:
             began = time.perf_counter()
             why = judge.wrong(step.get("must", []), after)
             out.append(Told(its, step["say"], "wrong" if why else "right", why, judge.answer(turn), turn["model"], turn["dollars"],
-                            turn["seconds"], round(time.perf_counter() - began, 2)))  # fmt: skip
+                            turn["seconds"], round(time.perf_counter() - began, 2),
+                            [v.get("says") or "; ".join(v["changed"]) for v in turn["versions"]]))  # fmt: skip
             tell(out[-1])
             if why:
                 wrong.add(its)
@@ -544,6 +548,8 @@ def shown(row: Told) -> str:
     mark = {"right": "right  ", "wrong": "WRONG  ", "skipped": "left out"}[row.verdict]
     lines = [f"{mark} {row.id}: {row.say}"]
     lines += [f"          - {why}" for why in row.why]
+    if row.versions:
+        lines += [f"          offered {len(row.versions)} versions, the first is judged: {' | '.join(row.versions)}"]
     if row.said:
         lines += [f"          the chat: {' | '.join(row.said.splitlines())[: 300 if row.verdict == 'wrong' else 140]}"]
     return "\n".join(lines)
