@@ -26,6 +26,9 @@ pub const SEATS: usize = 64;
 /// Nor do they keep more marks in a song than this, all together, once nothing is rendered: each is a process. The plug-ins of a
 /// render that begins get as many, so for a moment there may be twice as many.
 const MARKS: usize = 300;
+/// A plug-in that nothing asked for since so long before the last render is of an earlier song, or of an earlier state of this one:
+/// after each render all of the song's own are asked for (`House::warm`).
+const OLD: Duration = Duration::from_secs(10 * 60);
 /// So much of the machine's memory is left unused: one part in so many.
 const SPARE: u64 = 16;
 /// A plug-in that is open, before it holds anything of a song.
@@ -129,6 +132,12 @@ fn kept(marks: &[usize], most: usize) -> Vec<usize> {
         }
     }
     kept
+}
+
+/// Were these last asked for long before the last one of them was?
+fn old(at: &[Instant]) -> Vec<bool> {
+    let last = at.iter().max();
+    at.iter().map(|at| last.is_some_and(|last| last.duration_since(*at) > OLD)).collect()
 }
 
 /// So many marks at most. `ZPKT_DAW_MARKS` is for the tests.
@@ -408,9 +417,27 @@ impl House {
         lock(&self.held).most.extend(most);
     }
 
+    /// Close the plug-ins of an earlier song. Not those of the last one, however long ago that was.
+    fn close_old(&self) {
+        let gone: Vec<Resting> = {
+            let mut held = lock(&self.held);
+            if !held.out.is_empty() {
+                return;
+            }
+            let mut old = old(&held.free.iter().map(|one| one.at).collect::<Vec<_>>()).into_iter();
+            let (gone, stay) = std::mem::take(&mut held.free).into_iter().partition(|_| old.next().unwrap_or(false));
+            held.free = stay;
+            gone
+        };
+        if !gone.is_empty() {
+            (self.say)(&format!("closed {} plug-ins that the song has no more", gone.len()));
+        }
+    }
+
     /// Nothing is played: are there more marks than `MARKS`? Then the plug-ins that nothing has asked for the longest let go of
     /// theirs. Is memory short all the same? Then every second mark goes. Answers how many are left, where any went.
     pub fn ease(&self) -> usize {
+        self.close_old();
         let mut left = self.fewer(most_marks());
         for _ in 0..3 {
             let resting: Vec<Arc<KeptPlugin>> = {
@@ -844,6 +871,14 @@ mod tests {
         assert_eq!(kept(&[20, 2, 20, 20], 30), [3, 2, 5, 20]);
         assert_eq!(kept(&[20, 2, 20, 20], 5), [0, 0, 2, 3]);
         assert_eq!(kept(&[9; 64], 0), [0; 64]);
+    }
+
+    #[test]
+    fn a_plug_in_of_an_earlier_song_is_old() {
+        let now = Instant::now() + 10 * OLD;
+        assert_eq!(old(&[now - 3 * OLD, now, now - OLD / 2]), [true, false, false]);
+        assert_eq!(old(&[now - 3 * OLD, now - 3 * OLD]), [false, false]); // nothing was rendered since
+        assert!(old(&[]).is_empty());
     }
 
     #[test]
