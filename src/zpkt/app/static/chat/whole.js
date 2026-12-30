@@ -19,6 +19,7 @@ const Whole = (() => {
         await new Promise(r => setTimeout(r, 1000));
       }
     },
+    facts: (first, last) => `Bars ${first} to ${last}`,
     seek(beat) {   // in the part that is loaded at once. Another part is fetched when it has to sound
       const [a, b] = Player.deck?.loop || [0, 0], s = second(beat); next = null;
       if (s >= a && s < b) Player.seek(s);

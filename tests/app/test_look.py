@@ -34,5 +34,5 @@ def test_pics(app, browser, tmp_path, scheme):
     shot("song")
     pg.get_by_role("button", name="Zoom in").click(); pg.get_by_role("button", name="Zoom in").click(); pg.get_by_role("button", name="Taller tracks").click(); pg.wait_for_timeout(600)
     shot("zoomed")
-    pg.locator("#tlrows .trk .rg.muted:visible").first.click(position={"x": 4, "y": 4}); pg.wait_for_timeout(400)
+    pg.locator("#tlrows .trk .rg.muted").first.dispatch_event("click"); pg.wait_for_timeout(400)
     shot("clip")

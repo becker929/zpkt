@@ -13,6 +13,7 @@
 //   pin(p)                a tap on a pin. Only a page with pins has it
 //   head()                called when the playhead is drawn, for what the page draws there. May be left out
 //   tracks(all)           those of the song that are shown. Left out: all
+//   facts(first, last)    the words over the ruler, from the bars in view. Left out: the tempo, and the bars when zoomed
 //
 // The page has #tl with #tlbar, #tlrows, #tlhead and #tlclip in it, and timeline.css. Nothing here makes sound.
 window.zpktTimeline = (L, page) => {
@@ -359,7 +360,7 @@ window.zpktTimeline = (L, page) => {
     for (const m of L.marks) h += `<i class="mk ${esc(m.tone || "")}" style="left:${pct(xb(m.bars[0]))};width:calc(${pct(wb(m.bars[1] - m.bars[0] + 1))} - 1px)" title="${esc(m.label)}"><span>${esc(m.label)}</span></i>`;
     for (const t of L.notes) h += `<i class="nt" style="left:${pct(xb(t.bars[0]))}"><span>${esc(t.label)}</span></i>`;
     L.pins.forEach((p, k) => { if (p.bar >= a && p.bar <= z) h += `<button type="button" class="pn ${k === L.pins.length - 1 ? "last" : ""}" data-pin="${k}" style="left:${pct(xb(p.bar))}" aria-label="${esc(p.cmd)}: ${esc(p.say)}"></button>`; });
-    const facts = [L.state.tempo ? +(+L.state.tempo).toFixed(2) : "", L.view ? `${Math.round(va)}–${Math.round(vz)}` : ""].filter(Boolean).join(" · ");
+    const facts = page.facts ? page.facts(Math.round(va), Math.round(vz)) : [L.state.tempo ? +(+L.state.tempo).toFixed(2) : "", L.view ? `${Math.round(va)}–${Math.round(vz)}` : ""].filter(Boolean).join(" · ");
     const zk = (d, label, path, off) => `<button type="button" class="zk" data-z="${d}" aria-label="${label}" ${off ? "disabled" : ""}><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m15 15 6 6${path}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>`;
     const vk = (d, label, path, off) => `<button type="button" class="zk" data-z="${d}" aria-label="${label}" ${off ? "disabled" : ""}><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
     const rows = L.song ? shownTracks().length : 0;

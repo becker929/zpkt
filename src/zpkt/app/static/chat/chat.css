@@ -135,14 +135,14 @@ dialog .top{display:flex;align-items:center}dialog h2{flex:1;margin:0;font-size:
 #wsays{position:absolute;inset:auto 24px 50%;margin:0;text-align:center;color:var(--bad)}
 #tltop{flex:none;display:flex;align-items:center;gap:4px;padding:4px;border-bottom:1px solid var(--hair)}
 #tltop #tlbar{flex:1;height:44px;padding:0 0 0 4px;border:0;gap:4px}
-#tltop #tlbar>b{font-size:13px}
+#tltop #tlbar>b{font:inherit;font-size:13px}
 .hear{flex:none;width:52px;height:44px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);display:grid;place-items:center;padding:0}
 .hear[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 #tltop .zks{gap:4px}
 #tltop .zk,#tlclip .hk{width:44px;height:44px}
 #tlclip .cseg button{min-height:44px}
 #tlhead{top:53px}
-#whole .row>.ln{width:96px}
+#whole .row>.ln{width:108px}
 @media (min-width:900px){#whole .row>.ln{width:140px}}
 #whole .trk>.ln{color:var(--ink)}
 #whole .trk.muted>.ln{color:var(--mute);opacity:.6}

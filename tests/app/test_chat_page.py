@@ -734,7 +734,8 @@ def test_the_song_tab_follows_an_edit_its_undo_and_a_version(app: Any, browser: 
     song.click()
     pg.wait_for_function(seen, arg=["Pad", False])
     chat_.click()
-    pg.get_by_role("button", name="Redo").or_(pg.get_by_role("button", name="Use After")).first.click()
+    pg.locator(".key[data-key=after]").click()
+    pg.get_by_role("button", name="Use After").click()
     pg.get_by_text("After is in the song").wait_for()
     song.click()
     pg.wait_for_function(seen, arg=["Pad", True])
@@ -757,6 +758,5 @@ def test_a_song_of_many_tracks_can_be_read_on_a_phone(app: Any, browser: Any, co
     pg.get_by_role("tab", name="Song").click()
     pg.locator("#tlrows .trk").first.wait_for()
     assert pg.locator("#tlrows .trk").count() == count  # also a track that is called as the monitors in Live are
-    name = pg.locator("#tlrows .trk .ln").first
-    assert name.evaluate("e => parseFloat(getComputedStyle(e).fontSize)") >= 10
-    assert name.evaluate("e => e.offsetHeight") >= 12
+    # The names can be read. (The tracks are drawn anew as the pictures of their clips come in.)
+    pg.wait_for_function("(e => e && parseFloat(getComputedStyle(e).fontSize) >= 10 && e.offsetHeight >= 12)(document.querySelector('#tlrows .trk .ln'))")  # fmt: skip
