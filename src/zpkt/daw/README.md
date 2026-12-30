@@ -444,7 +444,28 @@ same device. No Compressor and no Saturator comes with the package: a song
 that has none refuses the line. A new track has no track of Live's behind it, so its clips cannot be played by Live: an instrument of
 Live's on it is refused. On the HW003 drums song a new audio track (a file, a Utility, an EQ Eight, a copy of the
 hats bus's transient shaper) and a new MIDI track (a copy of Serum 2 and its reverb, four notes) rendered in 3.7 s,
-no Live. Not there yet: taking a track or a device out again (`--clear` drops every edit), a new group or return.
+no Live. Not there yet: taking a device out again (`--clear` drops every edit), a new return.
+
+### Names, groups and tracks that go (`zpkt-project/src/names.rs`)
+
+    zpkt daw set SONG "Fills 4.name=Kick mid"                      # another name
+    zpkt daw set SONG '+names {"Kick":"Old kick","Kick 2":"Kick"}'  # several at once, so two can trade theirs
+    zpkt daw set SONG "+group Tops" "Hats.group=Tops"              # a new group, and a track into it
+    zpkt daw set SONG "Hats.group=none"                            # out of its group
+    zpkt daw set -- SONG "-group Tops"                             # the group goes, and its tracks stay
+    zpkt daw set -- SONG "-track Noise"                            # a track goes, or a group with all that is in it
+    zpkt daw set -- SONG "-empty"                                  # every track, bus and group that holds nothing
+
+- **A new name changes no sound**, and nothing is rendered again. `substitutes.json` keeps the names of the Live set, and
+  still fits. So does an older version.
+- Two tracks can't have one name, and a name has no `/ = @ : ; "` or `\` in it. Such a line is refused.
+- **A new group changes no sound.** It takes the place of its first track, and what that played into. A track that goes into a
+  group plays into it, so the group's fader moves it. One with a bus of its own choice goes on playing there.
+- **What played into a track that goes** plays where that one did. What was ducked by it is ducked by nothing.
+- **Empty** is what has no clip, where nothing that isn't empty plays into it, lies in it or is ducked by it. A return is
+  never empty. The line that is kept names what went, so it does the same when a set is imported again.
+- Only the program in Rust makes these lines (`make rust`). Python asks it.
+- `export-set` writes the names into a set. It refuses a song with other groups or fewer tracks, since it can't write those yet.
 
 ### Versions, exports and old renders (`versions.py`, `renders.py`)
 
@@ -670,6 +691,12 @@ when a message needs it. So a plain message is asked as ever, to the letter.
   - Without the switch no name of a plug-in or a knob leaves, also not of earlier messages.
   - "Pan osc A a bit left" turns the plug-in's own pan. "Pan the lead left" moves the track, as ever.
   - "Turn the drive down" is a knob that is there. "Drive the kick" and "more drive" add a device (`chat_punch.py`).
+- **The tracks themselves** (`chat_tracks.py`): "rename Fills 4 to Kick mid", "delete the empty tracks and buses", "put the hats and
+  the clap in a group called Tops", "take the pad out of its group", "ungroup Tops".
+  - The answer names everything that went, and the plug-ins that no other track has. `undo` brings all of it back.
+  - A track that is heard, or that ducks one, isn't deleted at once. The chat says so and asks. "Yes" deletes it.
+  - A renamed track still answers to its old name, where that can mean nothing else: "Fills 4", and not "kick".
+  - The model hears nothing new for it but which track lies in which group.
 - **More of the song** (`chat_sees.py`). These names in `daw_chat_tells` each let the model have one part. All are off at first.
   - `here`: the bars and the version you hear, what plays there, and what the last edit did there. So "this" has a meaning.
   - `sounds`: what each track plays, measured on this machine: "kick on every beat". It finds a kick that isn't called one.

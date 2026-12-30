@@ -35,7 +35,7 @@ from typing import Any, TypedDict
 import numpy as np
 
 from zpkt.daw import turns
-from zpkt.daw.model import PLUGIN_KINDS, Device, Project, ProjectError, sha
+from zpkt.daw.model import PLUGIN_KINDS, Device, Project, ProjectError, Track, sha
 
 FILE = "substitutes.json"
 _B64 = ".ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+"
@@ -125,15 +125,23 @@ def _device(project: Project, original: Device, row: dict[str, Any], n: int, one
     return made
 
 
+def in_set(project: Project, name: str) -> Track | None:
+    """The track that the Live set calls so. The table names it like that, whatever it is called now (`was`)."""
+    if name in project.data.get("deleted", []):
+        return None
+    return next((track for track in project.data["tracks"] if track.get("was", track["name"]) == name), None)
+
+
 def plugs(project: Project) -> list[list[str]]:
     """The names of each track's plug-ins. One that stands in for a device of Live's goes by both names."""
     out = [[d["name"] for d in track["devices"] if d["kind"] in PLUGIN_KINDS] for track in project.tracks]
-    places = {track["name"]: n for n, track in enumerate(project.tracks)}
+    places = {track["id"]: n for n, track in enumerate(project.tracks)}
     for row in table(project):
-        of = next((d for d in project.track(row["track"])["devices"] if d["index"] == row["index"]), None) if row["track"] in places else None  # fmt: skip
+        track = in_set(project, row["track"])
+        of = next((d for d in track["devices"] if d["index"] == row["index"]), None) if track else None
         stands = [one["name"] for one in row["with"] if "path" in one]
-        if of is not None and stands:
-            out[places[row["track"]]] += [of["name"], *stands]
+        if track is not None and of is not None and stands:
+            out[places[track["id"]]] += [of["name"], *stands]
     return out
 
 
@@ -150,7 +158,9 @@ def applied(project: Project, log: Any = print, rows: list[dict[str, Any]] | Non
             if clip.get("stretchable"):  # Live's warping stood in for by a stretcher of ours (render.free_clip)
                 clip.update(plain=True, free=True, stretch=True)
     for row in rows:
-        track = next((t for t in variant.data["tracks"] if t["name"] == row["track"]), None)
+        if row["track"] in project.data.get("deleted", []):
+            continue
+        track = in_set(variant, row["track"])
         at = next((i for i, d in enumerate(track["devices"]) if d["index"] == row["index"]), None) if track else None
         if track is None or at is None or track["devices"][at]["tag"] != row["tag"]:
             log(f"substitute left out: {row['track']} has no {row['tag']} at {row['index']} any more")
