@@ -69,6 +69,21 @@ def test_all_but_these_leaves_no_other_on(message: str, missing: list[str]) -> N
     assert [edit["track"] for edit in found] == missing
 
 
+@pytest.mark.parametrize("said", ["mute all tracks", "Please mute all tracks.", "Mute everything", "okay, now mute all please"])  # fmt: skip
+def test_all_tracks_can_be_muted_whatever_the_model_says(ask: Ask, said: str) -> None:
+    for answer in ("I can't mute every track at once.", lines({"do": "mute", "track": "Kick"})):
+        one, _server = ask(lambda _b, answer=answer: answer)
+        turn = one.say(said)
+        assert {edit["track"] for edit in turn.edits} == {"Kick", "Hats", "Clap", "Pad"} and not turn.failed
+        assert all(edit["do"] == "mute" for edit in turn.edits) and "can't" not in turn.said
+        one.undo()
+
+
+@pytest.mark.parametrize("said", ["mute all hats", "mute all but the kick and hats", "mute all tracks in bars 1 to 8", "why did you mute all tracks?", "mute all 3"])  # fmt: skip
+def test_what_is_not_about_all_tracks_adds_nothing(said: str) -> None:
+    assert not chat_checks.ALL_MUTED.fullmatch(said)
+
+
 def test_a_copy_of_a_bus_is_a_copy_of_what_plays_into_it(song: Project) -> None:
     state = chat_words.state(song)
     made = chat_words.edits_of({"do": "copy", "track": "Tops", "bars": [13, 16], "goal": 9}, state)

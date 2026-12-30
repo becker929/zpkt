@@ -818,7 +818,7 @@ class Chat:
         return texts
 
     def _all_off(self, message: str, project: Project, edits: list[Row]) -> list[Row]:
-        if not chat_checks.ALL_OFF.search(message):
+        if not (chat_checks.ALL_OFF.search(message) or chat_checks.ALL_MUTED.fullmatch(message)):
             return []
         with contextlib.suppress(ProjectError):
             now = chat_words.state(chat_words.tried(project, edits)[0])
