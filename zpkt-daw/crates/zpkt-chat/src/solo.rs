@@ -70,6 +70,54 @@ fn named(message: &str, song: &Row) -> (Vec<String>, HashSet<String>) {
     (out, said.unwanted)
 }
 
+/// The song with the muted tracks on that the message wants alone, and their names. Who solos a muted track wants to hear it.
+/// `last`: the tracks of the message before, for "solo it".
+pub fn with_muted(message: &str, song: &Row, last: &[String]) -> (Row, Vec<String>) {
+    let (mut wants, _) = named(message, song);
+    if wants.is_empty() && rx!(r"(?i)\b(?:it|this|that|these|those|them)\b").has(message) {
+        wants = last.to_vec();
+    }
+    let (mut song, mut muted) = (song.clone(), Vec::new());
+    for track in song.get_mut("tracks").and_then(Value::as_array_mut).into_iter().flatten() {
+        let name = text(track, "name").to_owned();
+        let is_muted = rx!(r"(?i)\bmuted\b").has(text(track, "hush")) && !name.contains(';');
+        if wants.contains(&name) && is_muted && truthy(get(track, "plays")) {
+            track["heard"] = get(track, "plays").clone();
+            track["hush"] = "".into();
+            muted.push(name);
+        }
+    }
+    (song, muted)
+}
+
+/// A message that wants an edit and then to listen: "unmute and solo the kick", "mute the hats and unsolo", "bring the pad up and loop
+/// 9 to 16". The edit is for a model, and zpkt does the other part once it is made. None: it is one thing.
+pub fn in_two(message: &str, song: &Row) -> Option<(String, String)> {
+    let both = rx!(
+        r"(?i)\A(?P<before>.*?)\b(?:(?P<mute>(?:un)?mute)\s*(?:,|and|&|then|\+)+\s*(?:then\s+)?solo|solo\s*(?:,|and|&|\+)+\s*(?P<other>unmute))\s+(?P<what>.+)\z"
+    );
+    if let Some(m) = both.find(message) {
+        let (verb, what) = (m.name("mute").or(m.name("other"))?, m.name("what")?);
+        return Some((format!("{}{verb} {what}", m.name("before").unwrap_or_default()), format!("solo {what}")));
+    }
+    let cut = rx!(
+        r"(?i)(?:\s*[,.;]\s*(?:and\s+)?(?:then\s+)?|\s+and\s+(?:then\s+)?|\s+then\s+)(?=(?:un-?solo|stop solo|solo|loop|play|let me hear)\b)"
+    );
+    let at = cut.last(message)?;
+    let (edit, then) = (message[..at.start()].trim(), message[at.end()..].trim());
+    let (some, _) = named(edit, song);
+    let then = if rx!(r"(?i)\Asolo(?:ing)?\s+(?:it|them|that|those|this|these)\W*\z").has(then) {
+        if some.is_empty() {
+            return None;
+        }
+        format!("solo {}", ears::listed(&some))
+    } else {
+        then.to_owned()
+    };
+    let listens = |text: &str| wanted(text, song) || play::wanted(text, song, &play::Now::default()).is_some();
+    (edit.contains(' ') && !listens(edit) && listens(&then)).then(|| (edit.to_owned(), then))
+}
+
 /// The bars that the message names.
 pub fn bars_of(message: &str, song: &Row, most: i64) -> Option<Place> {
     let end = song.get("bars").and_then(Value::as_i64).unwrap_or(1);
@@ -161,4 +209,40 @@ fn place_of(heard: &[Place], long: i64, end: i64) -> Place {
 /// `NAME: FILE.wav`, as `zpkt daw render --track` says it.
 pub fn file_line() -> &'static Rx {
     rx!(r": (?P<file>[^:]+\.wav)$")
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_message_that_wants_two_things() {
+        let track = |name: &str| json!({"name": name, "kind": "audio", "heard": [[1, 24]], "plays": [[1, 24]], "hush": "", "on": true});
+        let song = json!({"bars": 24, "tracks": [track("Old kick"), track("Clap"), track("Hats"), track("Pad")]});
+        let song = song.as_object().unwrap();
+        for (message, edit, then) in [
+            ("Unmute and solo old kick and clap", "Unmute old kick and clap", "solo old kick and clap"),
+            ("solo and unmute the pad", "unmute the pad", "solo the pad"),
+            ("unmute the pad and solo it", "unmute the pad", "solo Pad"),
+            ("Mute the hats and unsolo", "Mute the hats", "unsolo"),
+            ("bring the pad up 2 dB and loop 9 to 16", "bring the pad up 2 dB", "loop 9 to 16"),
+            ("mute the hats, then play from bar 9", "mute the hats", "play from bar 9"),
+        ] {
+            assert_eq!(in_two(message, song), Some((edit.to_owned(), then.to_owned())), "{message}");
+        }
+        for message in [
+            "solo the kick",
+            "unmute the pad",
+            "mute the hats and the pad",
+            "loop 9 to 16",
+            "play the kick and solo the hats",
+            "make the pad play from bar 9",
+            "unmute the pad and bring it up 2 dB",
+            "copy bars 1 to 8 and loop them four times",
+        ] {
+            assert_eq!(in_two(message, song), None, "{message}");
+        }
+    }
 }

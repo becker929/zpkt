@@ -304,7 +304,7 @@ impl Page {
             said("model")
         };
         let some = !edits.is_empty() || py::yes(turn, "lines") || several || !solos.is_empty();
-        json!({
+        let mut take = json!({
             "id": held("id", json!(0)), "message": if typed.is_empty() { said("message") } else { typed }, "what": held("changed", json!([])),
             "said": words("said"), "failed": words("failed"), "doubts": lines(&doubts),
             // one for each model that was asked, `note` is zpkt's own word on the edits, and `rev` tells old news from new
@@ -320,7 +320,11 @@ impl Page {
             "plays": turn.get("plays").filter(|plays| zpkt_base::project::truthy(plays)), "keys": if some { keys } else { vec![] },
             "bars": held("bars", json!([])), "changed": changed.map(|(first, last)| [first, last]),
             "sounds": marks(&files), "whole": marks(&whole), "seconds": held("seconds", json!({})), "by": by,
-        })
+        });
+        if py::yes(turn, "then") {
+            take["then"] = said("then").into(); // the rest of the message, which the page sends once this is done
+        }
+        take
     }
 
     // ---- the work -------------------------------------------------------------------------------------------------------

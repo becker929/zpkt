@@ -339,7 +339,8 @@
     };
     await ChatApi.follow(job, on);
     if (S.song !== song || !take || t !== S.turns.at(-1)) return;
-    if (take.plays && t.replies.length < 2) listen(take.plays); else if (!t.el) stay();
+    if (take.then && t.replies.filter(r => !r.passed).length < 2 && !take.failed) return tell(to, take.then);   // "unmute and solo the kick": the edit is made, now the solo
+    if (take.plays && t.replies.filter(r => !r.passed).length < 2) listen(take.plays); else if (!t.el) stay();
   }
   async function tell(to, text, of = null) {   // a new message, or one more answer to an old one
     Player.wake(); const song = S.song, at = here();
