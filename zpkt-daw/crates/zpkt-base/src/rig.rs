@@ -7,7 +7,7 @@ use crate::{Error, Result};
 
 const CONFIG_FILE: &str = "~/.config/zpkt/rig.toml";
 /// Every key that the file may hold, with its default. The ones that nothing here reads only say that they are known.
-const DEFAULTS: [(&str, &str); 29] = [
+const DEFAULTS: [(&str, &str); 30] = [
     ("live_app", "Ableton Live 12 Suite"),
     ("live_port", "16619"),
     ("sets_dir", "~/Music/zpkt/sets"),
@@ -37,6 +37,7 @@ const DEFAULTS: [(&str, &str); 29] = [
     ("daw_chat_tells", ""),
     ("daw_chat_rust", "false"),
     ("daw_chat_claude", ""),
+    ("daw_chat_passes_on", "true"),
 ];
 const OLD_ASK_DIR: &str = "~/_agent_scratch/zpkt-app/ask";
 
@@ -72,6 +73,8 @@ pub struct Rig {
     pub daw_chat_rust: bool,
     /// The model that Claude Code answers the chat with, such as "sonnet". "": it isn't asked.
     pub daw_chat_claude: String,
+    /// On the chat's page, a model that isn't sure passes the message to the next one.
+    pub daw_chat_passes_on: bool,
 }
 
 /// A variable of this process's environment.
@@ -140,6 +143,7 @@ impl Rig {
             daw_chat: switch("daw_chat")?,
             daw_chat_rust: switch("daw_chat_rust")?,
             daw_chat_claude: value("daw_chat_claude"),
+            daw_chat_passes_on: switch("daw_chat_passes_on")?,
             daw_chat_key: path("daw_chat_key"),
             daw_chat_dollars: dollars,
             daw_chat_program: value("daw_chat_program"),

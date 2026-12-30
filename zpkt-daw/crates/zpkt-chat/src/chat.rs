@@ -171,6 +171,8 @@ pub struct Turn {
     pub called: String,
     /// The versions of this message get names (`crate::called`). It isn't told: who asked knows.
     named: bool,
+    /// It made no edit, and gave no answer that settles the message: another model may know better. It isn't told.
+    unsure: bool,
     /// What several models say to one message (`pool`). None where the message went to one, as on the command line.
     pub pool: Option<pool::Pool>,
     /// The person doesn't want this answer any more.
@@ -320,6 +322,7 @@ impl Turn {
             called: said("called"),
             pool: pool::Pool::of(row),
             halt: None,
+            unsure: false,
             named: !said("called").is_empty() || rows(row, "versions").iter().any(|own| py::yes(own, "called")),
             more: row.iter().filter(|(name, _)| !known(name)).map(|(k, v)| (k.clone(), v.clone())).collect(),
         }
@@ -539,10 +542,11 @@ impl Spent {
         let today = self.today();
         // the first question of a day may always be asked, however low the limit
         if today >= limit || today + *aside >= limit && *aside > 0.0 {
-            return Err(Failed::new(format!(
+            let why = format!(
                 "it has spent ${today:.2} today, and may spend ${} (daw_chat_dollars in rig.toml)",
                 py::g(limit)
-            )));
+            );
+            return Err(Failed { ends: true, ..Failed::new(why) });
         }
         let dollars = ONE * questions as f64;
         *aside += dollars;
@@ -752,6 +756,13 @@ fn minds_of(message: &str) -> (&str, Minds) {
         Some(rest) => (rest, vec![&CAREFUL]),
         None => (message, vec![&QUICK, &CAREFUL]),
     }
+}
+
+/// An answer without an edit: did the model give up, so that another one may know better? Not when it answers in words, says what
+/// this song or zpkt doesn't have, or asks for what the message left out. `open`: an edit of it could not be made, for a reason
+/// that isn't the song's. `whole`: none was refused.
+fn gave_up(said: &str, open: bool, whole: bool) -> bool {
+    open || if said.is_empty() { whole } else { words::unsure(said) }
 }
 
 /// How each version that this message gets should go about it. One is none: the message is just done.
@@ -1387,6 +1398,8 @@ impl Chat {
         if !needs.shut.is_empty() {
             turn.said = format!("{} {}", turn.said, needs.notice()).trim().to_owned();
         }
+        let open = read.wrong.iter().any(|bad| !bad.never);
+        turn.unsure = edits.is_empty() && alone.is_empty() && gave_up(&read.said, open, read.wrong.is_empty());
         if !(edits.is_empty() && read.said.is_empty() && !read.wrong.is_empty()) && !alone.is_empty() {
             turn.said = format!("{} {alone}", turn.said).trim().to_owned();
         } else if edits.is_empty() && !read.said.is_empty() {
@@ -1788,9 +1801,10 @@ impl Chat {
             self.ask(turn, minds, &song, &ways_of(&each, ways))?
         };
         turn.took("answer", began);
-        let (mut out, mut deaf) = (Vec::<Row>::new(), Vec::new());
+        let (mut out, mut deaf, mut open) = (Vec::<Row>::new(), Vec::new(), false);
         for text in texts {
             let read = self.read(&[text], project, needs, vec![], sees);
+            open |= read.wrong.iter().any(|bad| !bad.never);
             let edits: Vec<Edit> = read.made.iter().map(|(_, edit)| edit.clone()).collect();
             if turn.said.is_empty() && edits.is_empty() {
                 turn.said = read.said;
@@ -1818,6 +1832,7 @@ impl Chat {
                 out.push(row);
             }
         }
+        turn.unsure = out.is_empty() && (!deaf.is_empty() || gave_up(&turn.said, open, turn.left_out.is_empty()));
         if !out.is_empty() {
             turn.said.clear(); // of a version that isn't offered nobody has to hear
             turn.left_out.clear();

@@ -206,10 +206,10 @@
   function back(t) { const old = t.keys[0].key; if (t.live && t.versions[old] && Player.playing) choose(t, old); return use(t, old); }   // you hear what is in the song
   // With several models a pick can meet other news of its turn. It shows at once, and what the server says of it last holds.
   async function pick(t, key) {
-    const song = S.song, mine = {}, before = S.line; let wrong = "", last = null, done;
+    const song = S.song, mine = {}, before = S.line, base = t.base || ""; let wrong = "", last = null, done;
     t.picking = mine; t.wants = key; t.used = key; t.picked = t.tapped = true; draw(t);
     S.line = new Promise(r => { done = r; }); await before;   // one after another, in the order of the taps
-    try { await ChatApi.pick(song.name, t.id, key, [...t.heard], n => { if (n.what === "failed") wrong = n.why; else { last = n.take; see(t, n.take, song); } }); } catch (e) { wrong = e.message; }
+    try { await ChatApi.pick(song.name, t.id, key, [...t.heard], base, n => { if (n.what === "failed") wrong = n.why; else { last = n.take; see(t, n.take, song); } }); } catch (e) { wrong = e.message; }
     done(); if (S.song !== song || t.picking !== mine) return;
     t.picking = null; [t.used, t.picked] = t.truth; t.tapped = !wrong && t.used === key; draw(t); box();
     if (wrong) say(wrong, true); else if (last && last.used !== key && last.note) grow(t);
@@ -286,13 +286,13 @@
 
   // ---- several models: each has a text area in the turn, and all their versions are in its card
   const nameOf = by => S.models?.find(m => m.key === by)?.name || by, letter = by => make("em", { className: `mk ${by}`, textContent: LETTER[by] || by[0], ariaHidden: "true" });
-  const makers = (t, k) => new Set(t.replies.map(r => r.by)).size > 1 ? (k.by || []).map(letter) : [];   // who made it, once there is more than one
+  const makers = (t, k) => new Set(t.replies.filter(r => !r.passed).map(r => r.by)).size > 1 ? (k.by || []).map(letter) : [];   // who made it, once there is more than one
   const RANK = { thinking: "Thinking", starting: "Starting", stopped: "Stopped" };
   function answers(t) {
     if (!t.box) return;
     const seen = S.open === t || t === S.turns.at(-1), rows = t.replies.map((r, n) => {
       const made = r.made.map(key => t.keys.find(k => k.key === key)?.name).filter(Boolean), texts = [r.said, r.failed, ...r.left_out.map(d => `Not done. ${d}`)].filter(Boolean);
-      return { n, by: r.by, bad: !!r.failed, going: r.state === "thinking", state: RANK[r.state === "thinking" && t.starts === r.by ? "starting" : r.state] || made.join(", "), took: r.seconds ? `${r.seconds.toFixed(1)} s` : "", texts, all: !!t.whole_of?.has(n) };
+      return { n, by: r.by, bad: !!r.failed, going: r.state === "thinking", state: r.passed ? `Passed to ${nameOf(r.passed)}` : RANK[r.state === "thinking" && t.starts === r.by ? "starting" : r.state] || made.join(", "), took: r.seconds ? `${r.seconds.toFixed(1)} s` : "", texts, all: !!t.whole_of?.has(n) };
     }).filter(r => seen || r.going || r.texts.length);   // from before: only what has words
     const key = JSON.stringify([rows, innerWidth]); if (t.told === key) return; t.told = key;
     t.box.hidden = !rows.length;
@@ -334,6 +334,7 @@
     const on = n => {
       if (S.song !== song) return;
       if (n.what === "failed") return lost(t, to, n.why);
+      if (n.what === "passed") to = n.take.replies.findLast(r => r.passed).passed;   // that model wasn't sure, and this is the next one's answer
       t.starts = n.what === "starting" ? to : ""; take = n.take; see(t, take, song); answers(t);
     };
     await ChatApi.follow(job, on);

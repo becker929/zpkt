@@ -14,6 +14,10 @@
 //! **At most one version of a turn is in the song.** Another pick takes its place, in one step: if that fails, the file is put
 //! back as it was.
 //!
+//! **A model that gives up passes the message on** (`Chat::pass_on`): LFM3 to DeepSeek, and that to Claude. It does so when it
+//! isn't sure, when nothing of its answer can be used, and when it fails. An answer in words, a question back, a clear "that
+//! can't be done" and a rule that the person gave stay with the person. No model gets a message twice by this. `daw_chat_passes_on` in rig.toml switches it off.
+//!
 //! **The song and the book agree, whenever the program is killed.** What is about to change is written down first, and `settle` looks
 //! at the last such line when the page starts.
 //!
@@ -75,8 +79,8 @@ impl Who {
 /// What a turn has where several models may answer it.
 #[derive(Clone, Debug, Default)]
 pub struct Pool {
-    /// {"by", "state": "thinking" | "done" | "failed" | "stopped", "said", "made": [keys] ...}: one for each question, in the
-    /// order of sending.
+    /// {"by", "state": "thinking" | "done" | "failed" | "stopped" | "passed", "said", "made": [keys] ...}: one for each question,
+    /// in the order of sending. "passed": who got the message in its place.
     pub replies: Vec<Row>,
     /// Who made the edit that went in by itself.
     pub by: Vec<String>,
@@ -175,6 +179,14 @@ fn as_version(turn: &Turn) -> Row {
 pub fn old_of(turn: &Turn) -> &'static str {
     let made = |row: &Row| row.get("name").is_some_and(|name| name == "after");
     if turn.versions.is_empty() || turn.versions.iter().any(made) { "before" } else { "now" }
+}
+
+impl Turn {
+    /// The model that the message is with, once another one passed it on.
+    pub fn passed_to(&self) -> Option<Who> {
+        let replies = &self.pool.as_ref()?.replies;
+        replies.iter().rev().find(|reply| words::passed(reply)).and_then(|reply| Who::of(&py::said(reply, "passed")))
+    }
 }
 
 impl Chat {
@@ -290,19 +302,27 @@ impl Chat {
         let at = pool.replies.len() - 1;
         pool.rev = (pool.rev + 1).max((clock::now() * 1000.0) as i64);
         live.last += 1;
-        let careful = of.is_none() && who == Who::DeepSeek && !is_quick(&minds);
+        let careful = of.is_none() && !is_quick(&minds);
         let place = Place { ticket: live.last, id, who, careful, at, era, halt };
         live.going.push((place.clone(), false));
         Ok(place)
     }
 
     /// The person doesn't want this answer any more.
+    /// If that model passed the message on in this moment, it is the next one that stops.
     pub fn stop(&self, id: i64, who: Who) {
-        for (place, _) in &locked(&self.asks.live).going {
-            if place.id == id && place.who == who {
+        let live = locked(&self.asks.live);
+        let replies = live.turns.get(&id).and_then(|turn| turn.pool.as_ref()).map_or(&[][..], |pool| &pool.replies);
+        let went = |who: Who| {
+            let last = replies.iter().rev().find(|reply| py::said(reply, "by") == who.key())?;
+            Who::of(&py::said(last, "passed"))
+        };
+        for who in std::iter::successors(Some(who), |who| went(*who)).take(EVERY.len()) {
+            for (place, _) in live.going.iter().filter(|(place, _)| place.id == id && place.who == who) {
                 place.halt.store(true, Ordering::Relaxed);
             }
         }
+        drop(live);
         self.asks.less.notify_all();
     }
 
@@ -313,12 +333,28 @@ impl Chat {
 
     // ---- an answer ------------------------------------------------------------------------------------------------------------
 
-    /// Gets the answer to a question and puts it into its turn. It comes back when all of it can be heard.
+    /// Gets the answer to a question and puts it into its turn. It comes back when all of it can be heard. Where a model gives up,
+    /// this is the answer of the next one.
     pub fn answered(self: &Arc<Chat>, place: &Place, here: &Value, tell: Tell) -> Result<Turn, Wrong> {
+        let mut place = place.clone();
+        loop {
+            let (turn, next) = self.answered_by(&place, here, tell);
+            let Some(next) = next else { return turn };
+            place = next;
+            if let Ok(turn) = &turn {
+                tell("passed", turn);
+            }
+        }
+    }
+
+    /// The answer of one model, and who gets the message next.
+    fn answered_by(self: &Arc<Chat>, place: &Place, here: &Value, tell: Tell) -> (Result<Turn, Wrong>, Option<Place>) {
         let began = Instant::now();
-        let done = self.worked_on(place, here, tell, began);
+        let mut gave_up = None;
+        let done = self.worked_on(place, here, tell, began, &mut gave_up);
+        let next = gave_up.and_then(|why| self.pass_on(place, &why));
         let stopped = place.halt.load(Ordering::Relaxed);
-        if let Err(why) = &done {
+        if let (Err(why), None) = (&done, &next) {
             self.reply(place, |reply| {
                 let failed = if stopped { String::new() } else { format!("{}. Nothing was changed", why.why) };
                 reply.insert("failed".into(), failed.into());
@@ -339,10 +375,58 @@ impl Chat {
         }
         drop(live);
         self.asks.less.notify_all();
-        turn
+        (turn, next)
     }
 
-    fn worked_on(self: &Arc<Chat>, place: &Place, here: &Value, tell: Tell, began: Instant) -> Result<(), Wrong> {
+    /// This model gave up, so the message goes to the next one that can answer. Not when the person stopped it, began anew, or
+    /// asked one of the later models already: that one has the message.
+    fn pass_on(&self, place: &Place, why: &str) -> Option<Place> {
+        if !self.rig.daw_chat_passes_on {
+            return None;
+        }
+        let later = || EVERY.into_iter().skip_while(|who| *who != place.who).skip(1);
+        let who = later().find(|who| who.why_not(&self.rig).is_empty())?;
+        let mut live = locked(&self.asks.live);
+        if !self.goes_on(place) {
+            return None;
+        }
+        let turn = live.turns.get_mut(&place.id)?;
+        let pool = turn.pool.as_mut()?;
+        if pool.replies.iter().any(|reply| later().any(|who| py::said(reply, "by") == who.key())) {
+            return None;
+        }
+        let why = why.trim_end_matches(". Say it in other words"); // that is for the last one
+        let row = json!({"text": turn.message, "seq": place.id, "to": who.key(), "passed": place.who.key()});
+        self.book.add("ask", row.as_object().cloned().unwrap_or_default()).ok()?;
+        let reply = pool.replies.get_mut(place.at)?;
+        for (name, value) in [("state", "passed"), ("passed", who.key()), ("failed", ""), ("said", why)] {
+            reply.insert(name.into(), value.into());
+        }
+        let next = json!({"by": who.key(), "state": "thinking", "t": clock::now()});
+        pool.replies.extend(next.as_object().cloned());
+        let at = pool.replies.len() - 1;
+        pool.rev = (pool.rev + 1).max((clock::now() * 1000.0) as i64);
+        live.last += 1;
+        let next = Place { ticket: live.last, who, at, halt: Arc::default(), ..place.clone() };
+        live.going.push((next.clone(), false));
+        Some(next)
+    }
+
+    /// Is it the first one that answers this message, but for those that passed it on?
+    fn leads(&self, place: &Place) -> bool {
+        let pool = self.turn(place.id).and_then(|turn| turn.pool).unwrap_or_default();
+        pool.replies.get(..place.at).is_some_and(|before| before.iter().all(words::passed))
+    }
+
+    /// `gave_up`: why another model should get the message, where that is so.
+    fn worked_on(
+        self: &Arc<Chat>,
+        place: &Place,
+        here: &Value,
+        tell: Tell,
+        began: Instant,
+        gave_up: &mut Option<String>,
+    ) -> Result<(), Wrong> {
         let bars = if py::truthy(here) { words::listened(here, last_bar(&self.load()?)) } else { None };
         *locked(&self.listens) = Listens { bars, alone: self.solo_of(here) };
         self.my_turn(place);
@@ -392,9 +476,13 @@ impl Chat {
                 own.dollars += why.dollars;
                 own.asked_before.extend(why.tried);
                 let more = if why.offline { ". LFM3 works without the internet" } else { "" };
+                *gave_up = (!why.offline && !why.ends).then(|| why.why.clone());
                 Err(Wrong::new(format!("{}{more}", why.why)))
             }
-            Err(Stop::Wrong(why)) => Err(why),
+            Err(Stop::Wrong(why)) => {
+                *gave_up = (place.who == Who::Lfm3 && !why.never).then(|| why.why.clone());
+                Err(why)
+            }
         };
         if own.dollars > 0.0 {
             self.spent.add(own.dollars)?;
@@ -410,6 +498,10 @@ impl Chat {
             return Err(Wrong::new(crate::STOPPED));
         }
         if edits.is_empty() && offered.is_empty() {
+            if own.unsure {
+                let why = own.failed.strip_prefix("Nothing was changed: ").unwrap_or(&own.failed);
+                *gave_up = Some(if own.said.is_empty() { why.to_owned() } else { own.said });
+            }
             return Ok(());
         }
         tell("said", &turn);
@@ -553,7 +645,7 @@ impl Chat {
         let edits: Vec<Edit> = edits.iter().map(|edit| words::whole(edit, base)).collect();
         let rules = self.rules(&own.message, state, sees); // it reads this message alone, so zpkt looks after them
         if let Some(says) = standing::first_broken(&rules, &edits) {
-            return Err(Wrong::new(format!("You said \"{says}\", and this would do that")).into());
+            return Err(Wrong::never(format!("You said \"{says}\", and this would do that")).into()); // for the person to settle
         }
         tried(base, &edits)?;
         own.model = here.model.file_stem().unwrap_or_default().to_string_lossy().into_owned();
@@ -592,15 +684,16 @@ impl Chat {
     // ---- into the turn ------------------------------------------------------------------------------------------------------
 
     /// May an answer go into the song by itself? Only while nothing else could be meant: one model was asked, nothing was made
-    /// or picked, no newer message is thought about, and the song is still the one that it read. The caller has the song's lock.
+    /// or picked, no newer message is thought about, and the song is still the one that it read. Who passed the message on doesn't
+    /// count. The caller has the song's lock.
     fn may_make(&self, place: &Place) -> Result<bool, Wrong> {
         let now = mark(&std::fs::read(self.dir.join(PROJECT))?);
         let live = locked(&self.asks.live);
         let others = live.going.iter().any(|(own, begun)| own.id != place.id && *begun);
         let Some(turn) = live.turns.get(&place.id) else { return Ok(false) };
         let Some(pool) = &turn.pool else { return Ok(false) };
-        let first =
-            pool.replies.len() == 1 && turn.versions.is_empty() && turn.kept.is_empty() && turn.lines.is_empty();
+        let alone = pool.replies.iter().filter(|reply| !words::passed(reply)).count() == 1;
+        let first = alone && turn.versions.is_empty() && turn.kept.is_empty() && turn.lines.is_empty();
         let later = |id: i64| id > place.id;
         let newest = !live.turns.keys().copied().any(later) && !self.book.turns().iter().map(id_of).any(later);
         Ok(first && newest && !others && pool.base == now && self.goes_on(place))
@@ -682,7 +775,7 @@ impl Chat {
         drop(one); // from here on a pick needn't wait
         let _line = locked(&self.asks.line);
         self.heard_in_turn(place, &keys, (base, state, sees), tell, began)?;
-        if keys.len() == 1 || place.at > 0 {
+        if keys.len() == 1 || !self.leads(place) {
             return Ok(());
         }
         // several meanings that sound the same are one edit, and that is made like any clear one
@@ -782,6 +875,7 @@ impl Chat {
         if keys.is_empty() {
             return Ok(());
         }
+        let leads = self.leads(place);
         let mut own = self.turn(place.id).unwrap_or_default();
         own.halt = None;
         let edits_of = |turn: &Turn, keys: &[String]| -> Vec<Vec<Edit>> {
@@ -858,7 +952,7 @@ impl Chat {
                     let new = cut(&file, 0.0, None, base.tempo())
                         .ok_or_else(|| Wrong::new("a sound that was just written can't be read"))?;
                     let like = |one: &Sound| !ears::compared(Some(&one.sides), Some(&new.sides)).is_empty();
-                    if py::yes(row, "says") && place.at == 0 && sounds.iter().any(like) {
+                    if py::yes(row, "says") && leads && sounds.iter().any(like) {
                         self.change(place.id, |turn| turn.versions.retain(|row| py::said(row, "name") != key));
                         self.reply(place, |reply| {
                             let made: Vec<String> =
@@ -907,7 +1001,7 @@ impl Chat {
     /// "now" for none. It is refused while something later stands on it. If the song isn't the one that the version was heard on, the
     /// versions are made anew first, and nothing goes in.
     /// `place`: where it stands among the taps (`tapped`). On a busy machine a thread that started later can be the first.
-    pub fn pick(self: &Arc<Chat>, id: i64, name: &str, place: u64, tell: Tell) -> Result<Turn, Wrong> {
+    pub fn pick(self: &Arc<Chat>, id: i64, name: &str, heard: &str, place: u64, tell: Tell) -> Result<Turn, Wrong> {
         let began = Instant::now();
         let mut live = locked(&self.asks.live);
         while live.picks.iter().any(|own| *own < place) {
@@ -927,6 +1021,10 @@ impl Chat {
         let clear = turn.versions.is_empty() && !turn.edits.is_empty() && name == "after";
         if !(name == old || version.is_some() || clear) {
             return Err(Wrong::new("this version is not here any more"));
+        }
+        let made_from = turn.pool.as_ref().map(|pool| pool.base.as_str()).unwrap_or_default();
+        if name != old && !heard.is_empty() && heard != made_from {
+            return Ok(turn); // the versions were made anew since, by a quicker tap. The new ones have to be heard first
         }
         let kept = if turn.kept.is_empty() { old } else { &turn.kept };
         if name == kept && !(name == old && turn.kept.is_empty()) {
@@ -1169,12 +1267,25 @@ impl Chat {
             self.book.add("settled", Row::new())?;
         }
         // questions that nobody will answer any more
+        let why =
+            "zpkt was started anew before the answer came. Nothing was changed. Send it again if you still want it";
+        for mut turn in self.book.since_new().iter().map(Turn::of) {
+            let mut ended = false;
+            for reply in turn.pool.iter_mut().flat_map(|pool| &mut pool.replies) {
+                if reply.get("state").is_some_and(|state| state == "thinking") {
+                    reply.insert("state".into(), "failed".into());
+                    reply.insert("failed".into(), why.into());
+                    ended = true;
+                }
+            }
+            if ended {
+                self.book.add("turn", turn.row())?;
+            }
+        }
         let known: HashSet<i64> = self.book.turns().iter().map(id_of).collect();
         let begun = all.iter().rposition(|row| of(row, "new")).map_or(0, |at| at + 1);
         for row in all[begun..].iter().filter(|row| of(row, "prompt") && row.contains_key("to")) {
             let Some(id) = row.get("seq").and_then(Value::as_i64).filter(|id| !known.contains(id)) else { continue };
-            let why =
-                "zpkt was started anew before the answer came. Nothing was changed. Send it again if you still want it";
             let reply = json!({"by": row["to"], "state": "failed", "failed": why});
             let pool = Pool { replies: reply.as_object().cloned().into_iter().collect(), ..Pool::default() };
             let turn = Turn { message: py::said(row, "text"), id, pool: Some(pool), ..Turn::default() };

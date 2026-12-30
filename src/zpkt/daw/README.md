@@ -780,8 +780,14 @@ the model: `lfm3`, `deepseek` or `claude`. A second model can be asked for the s
 
 - All their versions stand in one list. Each has the name that its model gave it, and the page says who made it.
 - One model's clear edit goes into the song at once, as ever. With a second model, or a newer message, all are options.
+- A model that gives up passes the message on by itself: LFM3 to DeepSeek, and DeepSeek to Claude. Its area says so.
+  - It gives up when it isn't sure, when nothing in its answer can be used, or when it fails or takes too long.
+  - An answer in words ends it. So does a question back, and a clear word on why it can't be done.
+  - No model gets a message twice by this. Stop ends all of it, and so does the day's limit for DeepSeek.
+  - `daw_chat_passes_on = false` in `rig.toml` switches it off.
 - Every version is made from the song as it was before the message. So a pick puts one in place of another.
 - When the song changed since, a pick makes the versions anew first. It says so, and you listen again before you pick.
+  A tap that comes from before that puts nothing in.
 - A late answer changes only its own card. An answer to a conversation that ended is put aside.
 - One change at a time touches the song. The plan of it is written down first, so a crash leaves song and log in agreement.
 - Each model hears what the others said and made, by name, as a report. It never reads that as its own words.

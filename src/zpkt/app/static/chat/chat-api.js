@@ -33,7 +33,7 @@ const ChatApi = (() => {
     send: (song, to, what, here) => once("/send", { song, to, ...what, here, key: tap() }),   // {job, id} of its turn. `what`: {text} or {of: turn}
     stop: (song, id, to) => ask("/stop", { song, id, to }),
     keep: async (song, id, name, heard, on) => follow((await ask("/keep", { song, id, name, heard })).job, on),
-    pick: async (song, id, name, heard, on) => follow((await once("/keep", { song, id, name, heard, key: tap() })).job, on),
+    pick: async (song, id, name, heard, base, on) => follow((await once("/keep", { song, id, name, heard, base, key: tap() })).job, on),
     why: (song, id, why) => ask("/why", { song, id, why }),
     versions: async song => (await ask(`/versions?song=${encodeURIComponent(song)}`)).versions,
     save: (song, name) => ask("/save", { song, name }),

@@ -4,7 +4,8 @@ ZPKT_RUST_PROGRAM=.../zpkt ZPKT_SEEDS=0-200 pytest -n 4 tests/app/fuzz_several_m
 
 The models are invented: they answer late, with nothing, with broken lines, with a fault, or with many versions. The promises:
 the song holds just what the cards say is in it, a pick puts in the very lines that were heard, a version keeps its name, each
-question ends, and with everything taken out the song is the first one again."""
+question ends, a message goes from an unsure model to the next one and to nobody twice, and with everything taken out the song is the
+first one again."""
 
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ import pytest
 
 from tests.app import test_chat_in_rust as in_rust
 from tests.app.fuzz_rust_chat_at_once import PROGRAM, RUST, turns
-from tests.app.test_several_models_in_rust import SONG, Page, Row, level, lines, page, small, song
+from tests.app.test_several_models_in_rust import SONG, UNSURE, Page, Row, level, lines, page, small, song
 from zpkt.daw import runs
 
 __all__ = ["page"]
@@ -44,7 +45,7 @@ def answers(dice: random.Random, small_one: bool) -> Callable[[str], str]:
             + level(track, -n, dice.choice(["Softer", f"No. {n}"]))
             for n in range(1, dice.randrange(3, 9))
         )
-        return dice.choice([level(track, by), level(track, by, "Softer"), many, "No.", '{"do":"level","tr', level("Cowbell", 1), "!cut"])  # fmt: skip
+        return dice.choice([level(track, by), level(track, by, "Softer"), many, "No.", UNSURE, UNSURE, '{"do":"level","tr', level("Cowbell", 1), "!cut"])  # fmt: skip
 
     return one
 
@@ -58,6 +59,27 @@ def held(outside: list[str]) -> str:
     told = collections.Counter(line for turn in turns(book()) if turn["kept"] not in OUT for line in turn["lines"])
     has, told = collections.Counter(lines()), told + collections.Counter(outside)
     return "" if has == told else f"missing {told - has}, too many {has - told}"
+
+
+def chains() -> list[str]:
+    """What is wrong with the way that messages went from one model to the next."""
+    wrong, order = list[str](), ["lfm3", "deepseek", "claude"]
+    rows = [json.loads(line) for line in book().read_text().splitlines()]
+    went = [(row["seq"], row["to"]) for row in rows if row["type"] == "ask" and "passed" in row]
+    wrong += [f"{to} got message {seq} twice by itself" for (seq, to), n in collections.Counter(went).items() if n > 1]
+    for turn in turns(book()):
+        replies = turn.get("replies") or []
+        for n, reply in enumerate(replies):
+            if reply["state"] == "thinking":
+                wrong.append(f"message {turn['id']} still waits for {reply['by']}")
+            if to := reply.get("passed"):
+                if reply["made"] if "made" in reply else reply["state"] != "passed":
+                    wrong.append(f"{reply['by']} passed message {turn['id']} on, and has an edit of it")
+                if order.index(to) <= order.index(reply["by"]) or not any(
+                    after["by"] == to for after in replies[n + 1 :]
+                ):
+                    wrong.append(f"message {turn['id']} went from {reply['by']} to {to}, who has no answer after it")
+    return wrong
 
 
 def tapping(one: Page, dice: random.Random, steps: int, wrong: list[str], names: dict[tuple[int, str], str]) -> None:
@@ -144,6 +166,7 @@ def test_no_promise_is_broken(tmp_path: Path, page: Page, seed: int, beside: str
     assert not any(thread.is_alive() for thread in all_), "somebody waits for ever"
     assert not wrong, wrong
     assert not held(outside), held(outside)
+    assert not chains(), chains()
     if beside == "pages":
         for take in sorted(page.takes(), key=lambda take: -take["land"]):
             if take["used"] not in OUT:

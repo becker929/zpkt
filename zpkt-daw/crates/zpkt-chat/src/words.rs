@@ -359,7 +359,8 @@ pub fn rows(row: &Row, name: &str) -> Vec<Row> {
 /// An earlier message that went to several models, or to another one than this. A model takes what stands as its own answer for its
 /// own words, so it hears of the others by name, in one report. None: this model alone answered.
 fn reported(row: &Row, tells: &[String], who: &str) -> Option<String> {
-    let replies = rows(row, "replies");
+    let mut replies = rows(row, "replies");
+    replies.retain(|reply| !passed(reply) || py::said(reply, "by") == who); // who only passed it on has no part in it
     let own = |reply: &Row| [who, "zpkt"].contains(&py::said(reply, "by").as_str());
     if replies.is_empty() || replies.iter().all(own) {
         return None;
@@ -392,6 +393,24 @@ fn reported(row: &Row, tells: &[String], who: &str) -> Option<String> {
         None => "None of it is in the song.)".into(),
     });
     Some(out.join("\n"))
+}
+
+/// Do these words of a model say that it can't tell what is meant? A question back does not, and neither does "that can't be done".
+pub fn unsure(said: &str) -> bool {
+    let said = said.replace('\u{2019}', "'");
+    rx!(
+        r"(?ix)\b(?: unsure | uncertain | unclear | ambiguous | no\ idea | hard\ to\ (?:tell|say)
+            | (?:not|n't)\ (?:\w+\ )?(?:sure|certain|clear)
+            | (?:can't|cannot|can\ not|couldn't|could\ not)\ (?:\w+\ )?(?:tell|say|know|work\ out|make\ out|figure|be\ sure|understand)
+            | (?:don't|do\ not|didn't|did\ not)\ (?:\w+\ )?(?:know|understand)
+        )\b"
+    )
+    .has(&said)
+}
+
+/// A reply that went on to the next model. The one that got it answers in its place.
+pub fn passed(reply: &Row) -> bool {
+    py::yes(reply, "passed")
 }
 
 fn name_of(by: &str) -> &str {
@@ -439,7 +458,11 @@ fn came_of(row: &Row, tells: &[String]) -> String {
         let why = why.map_or_else(String::new, |why| format!("\n(Nobody hears that. {why})"));
         return written(&edits) + &why;
     }
-    let own = rows(row, "replies").first().map(|reply| py::said(reply, "said")).unwrap_or_default();
+    let own = rows(row, "replies")
+        .iter()
+        .find(|reply| !passed(reply))
+        .map(|reply| py::said(reply, "said"))
+        .unwrap_or_default();
     let said = [own, py::said(row, "said"), "(nothing was changed)".to_owned()];
     said.into_iter().find(|text| !text.is_empty()).unwrap_or_default()
 }
