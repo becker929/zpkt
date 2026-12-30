@@ -17,6 +17,7 @@ A song-length array is 46 MB and a cold render makes thirty of them, so a night 
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 from pathlib import Path
@@ -62,8 +63,12 @@ def _trim(caches: list[Path], budget_gb: float) -> int:
     # The file not used for the longest goes first, whoever made it (a file's time is set anew each time it is
     # read). Live's files used to outrank ours; then a cache full of Live's old variants deleted everything the
     # renderer made the moment it was written, and every render of ours began from nothing.
-    seen = [(f.stat(), Path(f)) for c in caches if c.is_dir() for f in os.scandir(c) if f.is_file()]
-    files = sorted((what.st_mtime, what.st_size, f) for what, f in seen)
+    files = list[tuple[float, int, Path]]()
+    for held in (held for c in caches if c.is_dir() for held in os.scandir(c)):
+        with contextlib.suppress(FileNotFoundError):  # a render that runs beside this gave it its real name just now
+            if held.is_file():
+                files.append((held.stat().st_mtime, held.stat().st_size, Path(held)))
+    files.sort()
     total, freed = sum(n for _t, n, _f in files), 0
     for _t, n, f in files:
         if total - freed <= budget_gb * 1e9:

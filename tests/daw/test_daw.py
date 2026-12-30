@@ -801,6 +801,23 @@ def test_what_was_not_used_for_the_longest_leaves_the_cache_first(tmp_path: Path
     assert tidy._trim([tmp_path], 1500 / 1e9) == 1000 and [f.name for f in tmp_path.iterdir()] == ["new-live.wav"]
 
 
+def test_a_file_that_gets_its_name_while_the_cache_is_trimmed_is_no_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    from zpkt.daw import tidy
+
+    (tmp_path / "a.npy").write_bytes(b"x" * 1000)
+    (tmp_path / "b.2499-1.tmp.npy").write_bytes(b"x" * 1000)
+    listed = list(os.scandir(tmp_path))
+    (tmp_path / "b.2499-1.tmp.npy").rename(tmp_path / "b.npy")
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "scandir", lambda _folder: listed)
+        assert tidy._trim([tmp_path], 0.0) == 1000
+    assert [f.name for f in tmp_path.iterdir()] == ["b.npy"]
+
+
 def test_a_copy_of_a_set_finds_what_the_original_made_and_a_new_version_empties_the_cache(
     project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
