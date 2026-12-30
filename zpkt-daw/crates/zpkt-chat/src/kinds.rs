@@ -103,6 +103,28 @@ pub trait Kind: Sync {
     }
 }
 
+/// Validates that none of the generated `zpkt daw set` lines contain a semicolon separator.
+fn validate_edit_lines(made: Vec<String>) -> Result<Vec<String>, Wrong> {
+    match made.iter().find(|line| line.contains(';')) {
+        Some(wrong) => {
+            Err(Wrong::new(format!("an edit line can't have a ';' in it: {}", py::repr(py::first(wrong, 80)))))
+        }
+        None => Ok(made),
+    }
+}
+
+/// Formats the user-facing notice for a shut kind that requires opt-in in `daw_chat_tells`.
+fn format_shut_notice(name: &str, leaves: &str) -> String {
+    format!(
+        "zpkt can do more here once \"{name}\" stands in daw_chat_tells in rig.toml. Then this goes to the model too: {leaves}."
+    )
+}
+
+/// Redacts a shut kind's edit down to only its `"do"` and `"track"` fields.
+fn redact_edit(edit: &Edit) -> Edit {
+    ["do", "track"].iter().filter_map(|name| Some(((*name).to_owned(), edit.get(*name)?.clone()))).collect()
+}
+
 /// All kinds there are.
 pub fn every() -> &'static [&'static dyn Kind] {
     &[&arrange::Arrange, &punch::Punch, &knobs::Knobs, &tracks::Tracks, &beats::Beats]
@@ -150,7 +172,8 @@ impl Needed {
 
     /// Who is asked, the first one first. Some kinds are the stronger model's.
     pub fn minds(&self, minds: Vec<&'static Mind>) -> Vec<&'static Mind> {
-        let turn = self.told.iter().any(|kind| kind.careful()) && minds[0].name == QUICK.name;
+        let turn = self.told.iter().any(|kind| kind.careful())
+            && minds.first().is_some_and(|mind| mind.name == QUICK.name);
         if turn { vec![&CAREFUL, &QUICK] } else { minds }
     }
 
@@ -161,27 +184,14 @@ impl Needed {
 
     /// What the person hears of a kind that is shut.
     pub fn notice(&self) -> String {
-        let one = |kind: &&dyn Kind| {
-            format!(
-                "zpkt can do more here once \"{}\" stands in daw_chat_tells in rig.toml. Then this goes to the model too: {}.",
-                kind.name(),
-                kind.leaves()
-            )
-        };
-        self.shut.iter().map(one).collect::<Vec<_>>().join(" ")
+        self.shut.iter().map(|kind| format_shut_notice(kind.name(), kind.leaves())).collect::<Vec<_>>().join(" ")
     }
 }
 
 /// The lines of an edit of these kinds, None for a plain one.
 pub fn lines(project: &Project, edit: &Edit) -> Result<Option<Vec<String>>, Wrong> {
     let Some(kind) = of(edit) else { return Ok(None) };
-    let made = kind.lines(edit, project)?;
-    match made.iter().find(|line| line.contains(';')) {
-        Some(wrong) => {
-            Err(Wrong::new(format!("an edit line can't have a ';' in it: {}", py::repr(py::first(wrong, 80)))))
-        }
-        None => Ok(Some(made)),
-    }
+    validate_edit_lines(kind.lines(edit, project)?).map(Some)
 }
 
 /// What the person has to say yes to before these edits are made, or "".
@@ -204,8 +214,78 @@ pub fn told(edit: &Edit, tells: &[String]) -> Edit {
     match of(edit) {
         None => edit.clone(),
         Some(kind) if may_leave(kind, tells) => kind.told(edit),
-        Some(_) => {
-            ["do", "track"].iter().filter_map(|name| Some(((*name).to_owned(), edit.get(*name)?.clone()))).collect()
+        Some(_) => redact_edit(edit),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn pure_helpers_and_empty_minds_safety() {
+        assert!(validate_edit_lines(vec!["track Bass gain -2".into()]).is_ok());
+        assert!(validate_edit_lines(vec!["a; b".into()]).is_err());
+
+        let notice = format_shut_notice("knobs", "plug-in parameter names");
+        assert!(notice.contains("\"knobs\""));
+        assert!(notice.contains("plug-in parameter names"));
+
+        let edit = Edit::from_iter([
+            ("do".to_owned(), json!("knob")),
+            ("track".to_owned(), json!("Bass")),
+            ("secret".to_owned(), json!(42)),
+        ]);
+        let redacted = redact_edit(&edit);
+        assert_eq!(redacted.len(), 2);
+        assert!(redacted.get("secret").is_none());
+
+        let needed = Needed { told: every().to_vec(), shut: vec![] };
+        assert!(needed.minds(vec![]).is_empty());
+    }
+
+    struct Rng(u64);
+    impl Rng {
+        fn next_u64(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            self.0 = x;
+            x
+        }
+        fn range(&mut self, max: usize) -> usize {
+            if max == 0 { 0 } else { (self.next_u64() as usize) % max }
+        }
+        fn text(&mut self, max_len: usize) -> String {
+            const ALPHABET: &[u8] = b"abcde01234 ;_-";
+            let len = self.range(max_len + 1);
+            (0..len).map(|_| ALPHABET[self.range(ALPHABET.len())] as char).collect()
+        }
+    }
+
+    #[test]
+    fn fuzz_kinds_pure_core() {
+        let mut rng = Rng(0x6b69_6e64_7366_757a);
+        for _ in 0..1000 {
+            let line = rng.text(40);
+            let has_semi = line.contains(';');
+            assert_eq!(validate_edit_lines(vec![line]).is_err(), has_semi);
+
+            let name = rng.text(12);
+            let leaves = rng.text(20);
+            let _ = format_shut_notice(&name, &leaves);
+
+            let edit = Edit::from_iter([
+                ("do".to_owned(), json!(rng.text(10))),
+                ("track".to_owned(), json!(rng.text(10))),
+                ("extra".to_owned(), json!(rng.next_u64())),
+            ]);
+            let redacted = redact_edit(&edit);
+            assert!(redacted.len() <= 2);
+            let _ = of(&edit);
+            let _ = told(&edit, &[name]);
         }
     }
 }
