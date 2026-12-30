@@ -732,7 +732,7 @@ def test_each_area_says_who_passed_the_message_to_whom(page: Page, browser: Any)
     pg.get_by_label("What should change?").fill("hats down 3 dB")
     pg.get_by_role("button", name="Send to LFM3").click()
     pg.get_by_text("Passed to DeepSeek").wait_for()
-    assert pg.locator("#to .to.thinks").all_inner_texts() == ["DeepSeek"]
+    assert pg.locator("#to .to.thinks small").all_inner_texts() == ["DeepSeek"]
     page.models.lets("deepseek")
     pg.get_by_text("Passed to Claude").wait_for()
     pg.reload()  # the phone slept, and the page finds the message again, where it is now
