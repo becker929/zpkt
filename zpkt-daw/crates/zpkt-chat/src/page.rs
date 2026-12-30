@@ -277,8 +277,9 @@ impl Page {
         let replies = rows(turn, "replies");
         let sole = Some(&replies).filter(|all| all.len() == 1).and_then(|all| all.first());
         let words = |name: &str| {
-            let own = sole.map(|reply| py::said(reply, name)).unwrap_or_default();
-            [own, said(name)].into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(" ")
+            let (own, more) = (sole.map(|reply| py::said(reply, name)).unwrap_or_default(), said(name));
+            let more = if more == own { String::new() } else { more };
+            [own, more].into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(" ")
         };
         let told: Vec<Value> = replies
             .iter()
@@ -406,8 +407,9 @@ impl Page {
         }
         let (talk, own) = (self.talk(song)?, self.clone());
         let job = Job { song: song.into(), key, turn: id, ..Job::default() };
+        let place = talk.tapped();
         Ok(self.begin(job, move |tell| {
-            let turn = talk.pick(id, &name, tell)?;
+            let turn = talk.pick(id, &name, place, tell)?;
             if turn.kept != name {
                 return Ok(turn); // it has to be heard once more first
             }

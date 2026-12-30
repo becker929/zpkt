@@ -137,6 +137,8 @@ struct Live {
     turns: BTreeMap<i64, Turn>,
     going: Vec<(Place, bool)>, // and whether it has begun
     last: u64,
+    /// Picks that were tapped and haven't got the song yet.
+    picks: Vec<u64>,
 }
 
 /// What several models are asked at once.
@@ -414,10 +416,20 @@ impl Chat {
         self.land(place, own, &edits, offered, simple, (&base, &state, &sees), tell, began)
     }
 
-    /// Waits until the questions before this one to the same model are answered.
+    /// A tap on a version, at the moment that it comes.
+    pub fn tapped(&self) -> u64 {
+        let mut live = locked(&self.asks.live);
+        live.last += 1;
+        let place = live.last;
+        live.picks.push(place);
+        place
+    }
+
+    /// Waits until the questions before this one to the same model are answered, and what was picked before it is in the song.
     fn my_turn(&self, place: &Place) {
         let mut live = locked(&self.asks.live);
-        let before = |live: &Live| live.going.iter().any(|(own, _)| own.who == place.who && own.ticket < place.ticket);
+        let asked = |live: &Live| live.going.iter().any(|(own, _)| own.who == place.who && own.ticket < place.ticket);
+        let before = |live: &Live| asked(live) || live.picks.iter().any(|own| *own < place.ticket);
         while before(&live) && !place.halt.load(Ordering::Relaxed) {
             live = self.asks.less.wait_timeout(live, Duration::from_secs(1)).unwrap_or_else(PoisonError::into_inner).0;
         }
@@ -886,9 +898,17 @@ impl Chat {
     /// Puts a version of a turn into the song, in place of the one of this turn that is there. `name` is its key, or "before" or
     /// "now" for none. It is refused while something later stands on it. If the song isn't the one that the version was heard on, the
     /// versions are made anew first, and nothing goes in.
-    pub fn pick(self: &Arc<Chat>, id: i64, name: &str, tell: Tell) -> Result<Turn, Wrong> {
+    /// `place`: where it stands among the taps (`tapped`). On a busy machine a thread that started later can be the first.
+    pub fn pick(self: &Arc<Chat>, id: i64, name: &str, place: u64, tell: Tell) -> Result<Turn, Wrong> {
         let began = Instant::now();
+        let mut live = locked(&self.asks.live);
+        while live.picks.iter().any(|own| *own < place) {
+            live = self.asks.less.wait(live).unwrap_or_else(PoisonError::into_inner);
+        }
+        drop(live);
         let one = locked(&self.one);
+        locked(&self.asks.live).picks.retain(|own| *own != place); // who came later waits for the song from here on
+        self.asks.less.notify_all();
         let turn = self.turn(id).ok_or_else(|| Wrong::new("this message changed nothing"))?;
         if turn.pool.is_none() {
             drop(one);

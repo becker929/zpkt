@@ -345,7 +345,7 @@
     const t = of || turn({ message: text }, { id: 0, sent: performance.now() }); if (of) t.sent = 0;
     t.replies = [...t.replies, { by: to, state: "thinking", said: "", failed: "", left_out: [], made: [], seconds: null }];
     S.about = t; went(1); answers(t); if (S.open && S.open !== t) answers(S.open);
-    if (of) t.box.scrollIntoView({ block: "nearest" }); else down();
+    if (of && t !== S.turns.at(-1)) t.box.scrollIntoView({ block: "nearest" }); else down();
     try {
       const got = await ChatApi.send(song.name, to, of ? { of: t.id } : { text }, at);
       if (S.song === song) { t.id = got.id; t.told = ""; answers(t); box(); await hear(t, got.job, to, song); }
@@ -363,7 +363,8 @@
     $("ask").hidden = !about; $("ask").textContent = about ? `Or one more answer to “${about.message}”` : "";
     [...$("to").children].forEach((b, n) => {
       const m = S.models[n], goes = S.on && (typed || (about && !about.replies.some(r => r.by === m.key && r.state === "thinking")));
-      b.disabled = !m.why && !goes; b.setAttribute("aria-disabled", !!m.why); b.classList.toggle("first", m.key === S.to && !m.why);
+      const thinks = !!S.about?.replies.some(r => r.by === m.key && r.state === "thinking");
+      b.classList.toggle("thinks", thinks); b.disabled = !m.why && !goes; b.setAttribute("aria-disabled", !!m.why); b.classList.toggle("first", m.key === S.to && !m.why);
       b.title = m.why; b.ariaLabel = m.why ? `${m.name} can't answer. ${m.why}` : about ? `Ask ${m.name} too` : `Send to ${m.name}`;
     });
   }
@@ -395,7 +396,7 @@
   function submit(to = S.to) {
     const v = $("in").value.trim(), model = S.models?.find(m => m.key === to); if (S.busy || !S.on) return;
     if (model?.why) { $("ask").hidden = false; $("ask").textContent = `${model.name} can't answer. ${model.why}`; return; }
-    if (model) { S.to = to; try { localStorage.setItem("zpkt.chat.to", to); } catch { /* the next visit starts with the usual one */ } }
+    if (model && v) { S.to = to; try { localStorage.setItem("zpkt.chat.to", to); } catch { /* the next visit starts with the usual one */ } }
     if (!v) { if (model && S.about?.id && S.about.replies.every(r => r.by !== to || r.state !== "thinking")) tell(to, "", S.about); return; }
     $("in").value = ""; box(); if (matchMedia("(pointer: coarse)").matches) $("in").blur();
     if (/^undo[.!]?$/i.test(v)) { said(v); undo(); }

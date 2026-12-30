@@ -562,3 +562,18 @@ def test_a_late_answer_stays_in_its_own_place(page: Page, browser: Any) -> None:
     pg.get_by_role("button", name="Ask Claude too").click()
     pg.get_by_role("button", name="Stop Claude").click()
     pg.get_by_text("Stopped").wait_for()
+
+
+def test_taps_count_in_the_order_that_they_come(page: Page) -> None:
+    """On a busy machine a message was read before the pick just before it was in the song."""
+    page.models.say["deepseek"] = lambda _: level("Hats", -3) + "\n" + level("Clap", -3)
+    first = page.say("deepseek", "make the drop calmer")
+    second = {"song": SONG, "id": first["id"], "name": first["keys"][1]["key"], "heard": [], "key": "p"}
+    for turn in range(4):
+        page.models.say["deepseek"] = lambda _: level("Kick", -2)
+        job = page.ask("/keep", {**second, "key": f"p{turn}", "name": first["keys"][turn % 2 == 0]["key"]})["job"]
+        sent = page.send("deepseek", "kick down 2 dB")
+        assert of_python.follow(page.app, job)[-1]["what"] == "done"
+        take = page.end(sent)
+        assert take["used"] == "after", take["note"]  # nothing changed under it, so it went in at once
+        assert page.pick(take, "before")["take"]["used"] == "before"
