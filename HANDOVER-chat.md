@@ -1,31 +1,24 @@
 # Handover: the chat's loops, solos, track numbers, and the render fault
 
-Delete this file before the pull request. Two branches:
-- `plugin-worker-again`: only the render fault. Its fix is small and comes first.
-- `chat-hears-loops`: the same, and the start of the chat work. It does not build yet.
+Delete this file before a pull request. This branch has what is in pull request #655 (branch `chat-loops`), and this file.
 
-## The render fault: found
-- Text: "a plug-in chain's worker died". No process ended. zpkt's own code panicked.
-- Place: `zpkt-daw/crates/zpkt-host/src/seat.rs`, `put()`, line 246: "range start index 6935040 out of range for slice of length 6934941".
-- Cause: a plug-in that answers late has room past the song's end. For some song lengths a whole block of 512 lies past it.
-- It fails from the second render of that length on. HW003 with 100 bars has such a length. With 84 it plays.
-- Fixed in `put()` on both branches. Still to do: a test in `zpkt-host/tests/kept.rs` (run twice with frames % 512 near 511 and a delay of 3000).
-- Then: `Keepers::run` in `zpkt-render/src/house.rs` should catch a panic of `play` and go on to "a process of its own". `pool.rs` swallows it now.
-- Then: `keeper.rs` should rename an old keep.log and not overwrite it. That log had the line above.
+## Done
+- The render fault, in main as #654. `put()` in `zpkt-host/src/seat.rs` read past the song's end when a plug-in answers late.
+- Loops, "track 18", an edit said twice, a move of nothing: #655. It merges by itself on green checks.
+- The Mac step for both: `daw/mac-next.txt` in the project's files. It needs #654 and #655 in main.
 
-## The chat: what is wanted
-1. Every way of asking for a loop is playback, and no model is asked. Never a copy in the song.
-2. If such a message still reaches a model, its copies are only offered (`land()` in `chat/pool.rs`), also where an edit has a doubt.
-3. The models are told what zpkt does itself (play, loop, solo, undo), and can hand a message back with `{"do":"zpkt","say":"loop bars 9 to 16"}`.
-4. "Track 18" means the 18th of the list just shown: `COUNTED` in `order.rs` lacks "track".
-5. "Unmute and solo X and Y" does both; "unsolo" ends the listening; a muted track is heard alone all the same (`render --variant "X.on=true"`).
-6. "Should I delete ...?" is never shown on the page: it is in `turn.said`, and without keys there is no card (`page.rs take()`, `chat.js`).
-7. Drop an edit that one answer says twice. A move of an empty place must not clear its goal.
-
-## What is there
-- `zpkt-chat/src/play.rs` is rewritten with its tests in the file: that night's messages, 50 other ways, and what stays an edit.
-- Not yet: `Hit::at_name` (or use `name(..).unwrap_or_default()`), and the callers: `chat.rs` near 1013, `chat/pool.rs` near 575, `examples/chat_door.rs` near 137.
-  They have to hand in `play::Now`: the bars heard (`here.bars`, `here.at`), and the bars last asked for if the turn before only played.
+## Still wanted, in this order
+1. "Should I delete ...?" is never shown on the page. It is in `turn.said`, and without keys there is no card (`page.rs take()`, `chat.js`).
+   Put it into the reply's `said` when no lines were made. A "Yes" button would help. So for "It is like that already".
+2. "Unmute and solo X and Y" does both; "unsolo" ends the listening; a muted track is heard alone all the same.
+   `solo.rs wanted()` refuses a message that also unmutes. `render --track=X --variant "X.on=true"` plays a muted track alone.
+   Its lines read `X [label]: file`, so `each_alone` in `chat.rs` has to know them.
+3. The models are told what zpkt does itself (play, loop, solo, undo). They may hand a message back: `{"do":"zpkt","say":"loop bars 9 to 16"}`.
+   `rules.txt` has to equal Python's, so put new words in a constant of their own, like `NAMING` in `words.rs`.
+4. "Unmute all other tracks" leaves alone what the message before it muted (`state["lately"]`).
+5. `Keepers::run` in `zpkt-render/src/house.rs` should catch a panic of `play` and go on to a process of its own. `pool.rs` swallows it now.
+6. `keeper.rs` should rename an old keep.log and not overwrite it. That log had the line of the fault.
+7. The command line (`chat.rs done()`) still makes a copy at once for a message that only listens. The page doesn't.
 
 ## Tests
 - `cd zpkt-daw && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --workspace`
