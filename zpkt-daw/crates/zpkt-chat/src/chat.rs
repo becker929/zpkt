@@ -2025,12 +2025,9 @@ impl Chat {
         let (base, made) = (read(self.book.song(turn.id, "")), read(self.book.song(turn.id, name)));
         let now = std::fs::read(self.dir.join(PROJECT))?;
         let (Some(base), Some(made)) = (base.filter(|base| *base == now), made) else { return Ok(false) };
-        if !self.swap(&base, &made)? {
-            return Ok(false);
-        }
-        let song = self.known();
-        if song.is_empty() {
-            self.swap(&made, &base)?;
+        // looked up before the file is put in, so that nothing has to be put back
+        let song = self.known_of(&mark(&made));
+        if song.is_empty() || !self.swap(&base, &made)? {
             return Ok(false);
         }
         turn.song = song;
