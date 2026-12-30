@@ -19,7 +19,7 @@ A step of a session (scripts/sessions.py) says it in `must`, a list of rows with
     {"untouched": [1, 8]}               in these bars the same tracks are heard as before, at the same levels
     {"offers": {"first": [EDIT, ...], "also": [[EDIT, ...]], "may": [[EDIT, ...]]}}    versions to choose from, and the song unchanged:
                                         "first" is A, each of "also" is among them, "may" can be, and there is no other. With
-                                        "any_first" A may be one of "also". {} is: nothing to choose from, since only one thing is meant
+                                        "any_first": "also" A may be one of those, and with "may" one of either. {} is: nothing to choose from, since only one thing is meant
     {"joins": WHO, "every": 4, "bars": [61, 84]}      one is heard alone, and every 4 bars one more. None of them leaves
     {"at_most": 3, "bars": [1, 8], "always": WHO, "each": WHO}      so many tracks in a bar, these in each, and each of those in some
     {"heard_as": [69, 76], "bars": [1, 8]}      bar for bar the same tracks are heard as there
@@ -261,7 +261,7 @@ def _offers(want: Row, after: After) -> str:
     can = lambda some: look(chat_words.tried(after.before, whole(some, after.before))[0])  # noqa: E731
     first, also, may = can(want["first"]), [can(some) for some in want.get("also", [])], [can(some) for some in want.get("may", [])]  # fmt: skip
     its = [look(edits.apply(after.before, row["lines"])) for row in made]
-    out = [] if its[0] == first or (want.get("any_first") and its[0] in also) else ["the likeliest one is not A"]
+    out = [] if its[0] == first or its[0] in {"also": also, "may": [*also, *may]}.get(want.get("any_first", ""), []) else ["the likeliest one is not A"]
     out += ["one reading is missing"] if any(one not in its for one in [first, *also]) else []
     out += [f"{made[n]['name']} is no reading of it" for n, one in enumerate(its) if one not in [first, *also, *may]]
     return "; ".join(out)

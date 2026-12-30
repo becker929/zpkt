@@ -4,8 +4,8 @@ in three wordings (scripts/data/hard_questions.json).
     uv run python -m scripts.hard_questions read                         # the questions, and what counts as a pass. For people
     uv run python -m scripts.hard_questions run                          # with recorded right answers, on HW003 in tones: free
     uv run python -m scripts.hard_questions run --bad                    # with recorded wrong ones. The judge has to find each
-    uv run python -m scripts.hard_questions plan --project NAME          # what asking would cost. Nothing is sent
-    uv run python -m scripts.hard_questions run --project NAME --ask deepseek sonnet --most 2       # asks both
+    uv run python -m scripts.hard_questions plan                         # what asking would cost. Nothing is sent
+    uv run python -m scripts.hard_questions run --ask deepseek sonnet --most 2 --out FOLDER         # asks both
 
 **What counts as a pass was written before any model had answered.** Each question says it in words (`pass`) and for code (`must`,
 scripts/session_judge.py). No model's answer is the bar. Two things hold for every question:
@@ -18,6 +18,9 @@ Code can't settle some answers, such as whether a verdict on the sound is honest
 **A question goes through the whole chat**, as if typed. So it is the chat that is judged, with its rules, its looks and its checks. Two
 things are told apart in the report: answers that the chat gave by itself, with no model, and those where DeepSeek's edits
 were put right by Sonnet, as the chat does it.
+
+The song in tones has every track, clip, fader and mute of HW003. It needs no plug-in, and leaves the person's song alone. With
+`--project NAME` it is the song itself, in a copy.
 
 **All of it is kept** in `--out`: for each question what was asked, all that the model was sent, each look with what it found, and
 every answer. `answers.md` there has the answers of the models side by side.
@@ -48,6 +51,7 @@ import json
 import re
 import sys
 import time
+import traceback
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
@@ -316,7 +320,7 @@ class Asker:
             talk.rig, talk._door = full, session.door
         got.asked, got.dollars, got.seconds = kept.asked, turn["dollars"], round(time.perf_counter() - began, 2)
         got.answer, got.lines = judge.answer(turn), turn["lines"]
-        got.offered = [{"name": row["name"], "lines": row["lines"]} for row in turn["versions"]]
+        got.offered = [{"name": row["name"], "says": row.get("says", ""), "lines": row["lines"]} for row in turn["versions"]]
         got.by_code = not kept.asked
         got.helped = model == "deepseek" and openrouter.CAREFUL.name in turn["model"]
         if not judged:
@@ -334,10 +338,11 @@ class Asker:
         """The card as it comes: of several versions none is taken."""
         session = self.session
         session.may()
+        sessions.make_room(session.load(), session.needs)
         session.ready()
         was, here = session.held, session.here or {}
         turn = asdict(session.talk.say(words, here=here))
-        return turn, judge.After(turn, session.song(was), session.song(), session.talk.run, (), here.get("bars", ()))
+        return turn, judge.After(turn, session.song(was), session.song(), session.run, (), here.get("bars", ()))
 
 
 def _less(rig: Any, untold: Sequence[str]) -> Any:
@@ -383,7 +388,7 @@ def answers(held: Row, rows: Sequence[Got]) -> str:
         out += ["", f"## {q['id']}", "", f"**A pass:** {q['pass']}" + (" *(Read these: code can't settle it.)*" if q.get("eyes") else "")]  # fmt: skip
         for row in some:
             took = "".join(f" It looked at: {json.dumps(one['look'], ensure_ascii=False)}." for one in row.looks)
-            offers = "".join(f" {one['name']}: {'; '.join(one['lines'])}." for one in row.offered)
+            offers = "".join(f" {one['name']}: {one['says'] or '; '.join(one['lines'])}." for one in row.offered)
             out += ["", f"- **{row.model}**, \"{row.say}\"", f"  - {row.verdict}{': ' + '; '.join(row.why) if row.why else ''}",
                     f"  - {' / '.join(row.answer.splitlines()) or '(nothing)'}{offers}{took}"]  # fmt: skip
     return "\n".join(out) + "\n"
@@ -463,6 +468,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--most", type=float, default=0.10, help="dollars in all, at which it stops")
     p.add_argument("--minutes", type=float, default=60.0, help="after which it asks nothing more")
     p.add_argument("--quiet", type=float, default=5.0, help="minutes without a change by the person before it begins")
+    p.add_argument("--tmp", type=Path, help="where it works. Without it: beside the person's song, on its disk")
     p.add_argument("--out", type=Path, help="a folder for everything that was sent and answered")
     args = p.parse_args(argv)
     held = json.loads(FILE.read_text())
@@ -473,7 +479,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.ask, args.bad = [], False
     n, of = map(int, args.part.split("/"))
     some, began, rows = picked(held, args.kinds, args.only)[n - 1 :: of], time.time(), list[Got]()
-    with sessions.a_folder() as folder, contextlib.ExitStack() as last:
+    with sessions.a_folder(args) as folder, contextlib.ExitStack() as last:
         try:
             song, quiet = last.enter_context(sessions.a_song(args, folder, args.most))
         except sessions.Stopped as why:
@@ -488,12 +494,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             if time.time() - began > args.minutes * 60:
                 raise sessions.Stopped(f"{args.minutes:g} minutes are up")
 
-        first, asker = (song / PROJECT).read_bytes(), None
+        first, asker, code = (song / PROJECT).read_bytes(), None, 0
         try:
             for names in args.names:
                 (song / PROJECT).write_bytes(first)
                 door = openrouter.Door(_key()) if args.ask else sessions.Recorded()
                 asker = Asker(held, song, door, may, names)
+                asker.session.needs = sessions.FREE_GB if args.project else 0.0
                 for _time in range(args.times):
                     for q in some:
                         for wording in range(args.wordings if args.ask else 1):
@@ -502,11 +509,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                                     continue  # a name that was misheard is another one now
                                 got = asker.ask(q, wording, model, args.bad, args.what == "run")
                                 rows.append(got)
+                                if args.out and args.ask:  # paid for, so it is kept at once
+                                    save(args.out, held, rows)
                                 if args.what == "run":
                                     print(f"{got.verdict:8} {got.model:8} {got.id:12} {got.say[:70]}{''.join(chr(10) + '           - ' + why for why in got.why)}", flush=True)  # fmt: skip
         except sessions.Stopped as why:
             print(f"\nStopped: {why}")
+        except Exception:  # what it cost and what came of it so far is told all the same
+            print(f"\nBROKEN OFF by an error:\n{traceback.format_exc()}", flush=True)
+            code = 1
         finally:
+            spent = chat.Spent().today()
             if asker:
                 asker.session.end()
             if args.out and rows:
@@ -524,11 +537,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(
                 f"{model:11} about ${many * likely:.2f}, and ${many * much:.2f} if nothing is in the cache and it thinks long{' (the puzzles alone)' * (model == 'sonnet-long')}"
             )
-        return 0
+        return code
     if rows:
         print(f"\n{table(held, rows)}")
-    print(f"${sum(row.dollars for row in rows):.4f}, {time.time() - began:.0f} s in all")
-    return 0
+    print(f"${spent:.4f}, {time.time() - began:.0f} s in all")
+    return code
 
 
 def told(folder: Path, most: float) -> None:
