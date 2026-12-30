@@ -270,7 +270,8 @@ When the message has several places to try, each is one meaning, with a line bef
             meant.into_iter().map(|(says, texts)| (says, texts.iter().map(|text| together(text)).collect())).collect();
         let [(_, texts)] = meant.as_slice() else { return meant };
         let [one] = texts.as_slice() else { return meant };
-        let (found, said, broken) = words::read(one);
+        let (mut found, said, broken) = words::read(one);
+        found.retain(|raw| !words::is_name(raw)); // one name is none for several places
         if !said.is_empty() || !broken.is_empty() || found.len() < 2 || found.iter().any(|raw| !is(raw, "shift")) {
             return meant;
         }

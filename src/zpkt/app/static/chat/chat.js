@@ -94,18 +94,25 @@
     p.all.textContent = t.far ? (mute(t) ? "Before, " + inBars(wide(t)).toLowerCase() : inBars(wide(t))) : S.song.bars <= WIDE ? "Whole song" : `${WIDE} bars`; p.all.setAttribute("aria-pressed", t.far); p.all.classList.toggle("waits", t.far && t.shown !== true);
     p.all.disabled = Object.keys(t.whole).length < (mute(t) ? 1 : Math.min(2, t.keys.length)); p.less.hidden = p.more.hidden = !t.far;
     p.less.disabled = t.start <= 1; p.more.disabled = wide(t)[1] >= S.song.bars;
-    p.far.hidden = t.solo; p.keys.classList.toggle("solo", t.solo);
+    p.far.hidden = t.solo; p.keys.classList.toggle("solo", t.solo); p.keys.classList.toggle("list", !t.solo && t.keys.length > 2);
     p.keys.hidden = t.keys.length < 2 || mute(t);   // one sound is no choice
     if (p.keys.children.length !== t.keys.length) p.keys.replaceChildren(...t.keys.map(k => { const b = button("", () => choose(t, k.key), { className: "key" }); b.dataset.key = k.key; return b; }));
     [...p.keys.children].forEach((b, n) => {
       const k = t.keys[n], used = t.used === k.key;
-      b.replaceChildren(k.n ? `${k.n} ${k.name}` : k.name, ...(used ? [make("i")] : []));
+      b.replaceChildren(make("span", { textContent: k.n ? `${k.n} ${k.name}` : k.name }), ...(used ? [make("i")] : []));
       b.setAttribute("aria-pressed", !!t.live && on === k.key); b.disabled = !t.versions[k.key]; b.classList.toggle("failed", !!k.failed);
       b.ariaLabel = k.name + (used ? ", in the song" : "");
     });
+    if (t.seen !== on && t.live) { t.seen = on; show(p.keys, [...p.keys.children].find(b => b.dataset.key === on)); }
     const says = t.blind && (t.meant || t.picked) && !(t.picked && on === t.used) ? t.keys.find(k => k.key === on)?.says : null;
-    p.tells.hidden = !says?.length; p.tells.textContent = says?.length ? `${on}: ${says.join(". ")}` : "";
+    p.tells.hidden = !says?.length; p.tells.textContent = says?.length ? `${t.keys.find(k => k.key === on).name}: ${says.join(". ")}` : "";
     quiet(t, on); keep(t, on); ends(t); wave(t);
+  }
+  // The version that plays comes into sight in a long list, below the row that stays at its top. The thread stays where it is.
+  function show(list, row) {
+    if (!row || row === list.firstElementChild || !list.classList.contains("list")) return;
+    const top = row.offsetTop - list.firstElementChild.offsetHeight, end = row.offsetTop + row.offsetHeight - list.clientHeight;
+    if (list.scrollTop > top) list.scrollTop = top; else if (list.scrollTop < end) list.scrollTop = end;
   }
   // The part that is shown can be silent in the song. It says so, and a tap goes to the next bars that have sound.
   function quiet(t, on) {
@@ -148,7 +155,7 @@
     const undo = there && stands(t) && !under && !(offer && on === old), redo = mute(t) && !stands(t) && !t.blind && free(t);
     p.keep.replaceChildren(make("p", { className: there ? "in" : "", textContent: text }),
       ...(undo ? [button("Undo", () => back(t), { className: "use quiet" })] : []), ...(redo ? [button("Redo", () => use(t, "after"), { className: "use quiet" })] : []),
-      ...(offer ? [button(on === t.used ? `Keep ${name(on)}` : `Use ${name(on)}`, () => use(t, on), { className: "use" })] : []));
+      ...(offer ? [button(on === t.used ? "Keep it" : "Use it", () => use(t, on), { className: "use", ariaLabel: `${on === t.used ? "Keep" : "Use"} ${name(on)}` })] : []));
   }
   function write(name) {   // into your message, so that it can go on: "Kick 2 up 2 dB"
     const i = $("in"); i.value = `${i.value.trimEnd()} ${name} `.trimStart(); box(); i.focus(); i.setSelectionRange(i.value.length, i.value.length);
@@ -157,7 +164,7 @@
     const p = t.parts;
     if (!(t.blind && t.picked && t.tapped) || t.asks === t.used) { p.why.hidden = !p.why.children.length; return; }
     t.asks = t.used; p.why.hidden = false;
-    const box = make("input", { type: "text", placeholder: `Why ${t.keys.find(k => k.key === t.used).name}? You can skip this`, ariaLabel: "Why?", enterKeyHint: "done", autocomplete: "off", maxLength: 500 });
+    const box = make("input", { type: "text", placeholder: "Why this one? You can skip this", ariaLabel: "Why?", enterKeyHint: "done", autocomplete: "off", maxLength: 500 });
     const send = async () => { const words = box.value.trim(); if (!words) return; p.why.replaceChildren(make("p", { className: "noted", textContent: `“${words}”` })); try { await ChatApi.why(S.song.name, t.id, words); } catch (e) { say(e.message, true); } };
     box.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter" && !e.isComposing) send(); };
     p.why.replaceChildren(make("div", { className: "why" }, box, button("Save", send))); down();

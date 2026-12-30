@@ -44,7 +44,7 @@ use zpkt_words::web::{Mount, Reply, Request};
 use zpkt_words::words::BAR;
 use zpkt_words::{No, Row, clock, files, py, rx};
 
-use crate::chat::{Chat, Tell, Turn};
+use crate::chat::{Chat, How, Tell, Turn};
 use crate::words::rows;
 use crate::{Wrong, sound, timeline};
 
@@ -214,11 +214,13 @@ impl Page {
         let mut keys = vec![json!({"key": old, "name": py::capitalized(old)})];
         if several {
             keys.extend(versions.iter().map(|version| {
-                json!({"key": version["name"], "name": version["name"], "says": version["changed"],
+                let called = version.get("called").unwrap_or(&version["name"]);
+                json!({"key": version["name"], "name": called, "says": version["changed"],
                        "means": py::said(version, "says"), "louder": version["louder"], "failed": py::yes(version, "no_sound")})
             }));
         } else {
-            keys.push(json!({"key": "after", "name": "After", "louder": held("louder", Value::Null)}));
+            let called = Some(said("called")).filter(|called| !called.is_empty()).unwrap_or_else(|| "After".into());
+            keys.push(json!({"key": "after", "name": called, "louder": held("louder", Value::Null)}));
         }
         let solos = rows(turn, "solos");
         if !solos.is_empty() {
@@ -317,7 +319,7 @@ impl Page {
             return Err(Wrong::new("say what to change"));
         }
         let words = text.to_owned();
-        Ok(self.begin(song, text, move |tell| talk.say(&words, tell, None, &here)))
+        Ok(self.begin(song, text, move |tell| talk.say(&words, tell, &How { here, named: true, ..How::default() })))
     }
 
     fn keep(self: &Arc<Page>, song: &str, id: i64, name: String, heard: Vec<String>) -> Result<i64, Wrong> {

@@ -11,6 +11,7 @@
 
 pub mod arrange;
 pub mod beats;
+pub mod called;
 pub mod chat;
 pub mod checks;
 pub mod cli;

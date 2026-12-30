@@ -91,6 +91,11 @@ def follow(app: Any, job: int) -> list[dict[str, Any]]:
     return news
 
 
+def called(pg: Any, key: str) -> str:
+    """What the page calls this version: its letter, or the name that it has."""
+    return str(pg.locator(f".take .key[data-key={key}] span").inner_text())
+
+
 def heard(app: Any, mark: str, more: str = "") -> tuple[np.ndarray, int]:
     code, body, head = raw(app, "GET", f"{PAGE}/sound/{mark}.flac{more}", page_of(app))
     assert code == 200 and head["Content-Type"] == "audio/flac"
@@ -348,8 +353,9 @@ def test_an_edit_is_made_heard_and_taken_back_on_a_phone(app: Any, browser: Any,
     pg.locator(".key[data-key=A]:enabled").wait_for()
     assert [one["bars"] for one in asked] == [[1, 24], [1, 24]] and asked[0]["at"] < 24  # what was playing
     assert pg.locator(".past").count() == 2 and pg.locator(".tells").is_hidden()
-    pg.get_by_role("button", name="Use A").click()
-    pg.get_by_text("A is in the song").wait_for()
+    name = called(pg, "A")
+    pg.get_by_role("button", name=f"Use {name}").click()
+    pg.get_by_text(f"{name} is in the song").wait_for()
     assert "Kick" in pg.locator(".take .what").inner_text()  # what it does shows after the pick
     pg.get_by_label("Why?").fill("it hits")
     pg.get_by_role("button", name="Save").click()
@@ -383,17 +389,18 @@ def test_each_meaning_of_a_message_has_its_name_before_the_pick(app: Any, browse
     box.press("Enter")
     pg.locator(".take .key[data-key=B]:enabled").wait_for()
     what = pg.locator(".take .what > div").first
+    a, b = called(pg, "A"), called(pg, "B")
     assert what.inner_text().split("\n") == [
         "Which of these did you mean?",
-        "A: turn Clap and Hats down",
-        "B: turn Kick down",
+        f"{a}: turn Clap and Hats down",
+        f"{b}: turn Kick down",
     ]
     assert pg.evaluate("Player.on") == "A" and pg.locator(".take .key").count() == 3
     pg.locator(".take .key[data-key=B]").click()
-    assert pg.locator(".tells").inner_text().startswith("B: Kick")  # what zpkt would do, in its own words
+    assert pg.locator(".tells").inner_text().startswith(f"{b}: Kick")  # what zpkt would do, in its own words
     assert not runs.find(SONG).data.get("edits")
-    pg.get_by_role("button", name="Use B").click()
-    pg.get_by_text("B is in the song").wait_for()
+    pg.get_by_role("button", name=f"Use {b}").click()
+    pg.get_by_text(f"{b} is in the song").wait_for()
     assert "Kick" in what.inner_text() and "Which" not in what.inner_text()
 
     box.fill("the tops down 4 dB")
@@ -401,7 +408,10 @@ def test_each_meaning_of_a_message_has_its_name_before_the_pick(app: Any, browse
     box.press("Enter")
     pg.locator(".take .key[data-key=after]:enabled").wait_for()  # both sound the same, so it is one edit
     pg.wait_for_function("Player.on === 'after'")
-    assert pg.locator(".take .key").all_inner_texts() == ["Before", "After"] and "Which" not in what.inner_text()
+    assert (
+        pg.locator(".take .key").all_inner_texts() == ["Before", called(pg, "after")]
+        and "Which" not in what.inner_text()
+    )
     assert wrong == []
 
 
@@ -509,7 +519,7 @@ def test_every_edit_can_be_undone_with_a_tap(app: Any, browser: Any) -> None:
     pg.get_by_text("Before is in the song").wait_for()
     assert pg.evaluate("Player.on") == "before"  # you hear what is in the song
     pg.locator(".key[data-key=after]").click()
-    pg.get_by_role("button", name="Use After").click()
+    pg.get_by_role("button", name=f"Use {called(pg, 'after')}").click()
     pg.get_by_role("button", name="Undo").wait_for()
 
 
@@ -765,7 +775,9 @@ def test_the_song_tab_follows_an_edit_its_undo_and_a_version(app: Any, browser: 
     box = pg.get_by_label("What should change?")
     box.fill("mute the pad")
     box.press("Enter")
-    pg.get_by_text("After is in the song").wait_for()
+    pg.locator(".key[data-key=after]").wait_for()
+    after = called(pg, "after")
+    pg.get_by_text(f"{after} is in the song").wait_for()
     song.click()
     pg.wait_for_function(seen, arg=["Pad", True])
     chat_.click()
@@ -775,8 +787,8 @@ def test_the_song_tab_follows_an_edit_its_undo_and_a_version(app: Any, browser: 
     pg.wait_for_function(seen, arg=["Pad", False])
     chat_.click()
     pg.locator(".key[data-key=after]").click()
-    pg.get_by_role("button", name="Use After").click()
-    pg.get_by_text("After is in the song").wait_for()
+    pg.get_by_role("button", name=f"Use {after}").click()
+    pg.get_by_text(f"{after} is in the song").wait_for()
     song.click()
     pg.wait_for_function(seen, arg=["Pad", True])
     pg.get_by_role("button", name="Versions").click()
