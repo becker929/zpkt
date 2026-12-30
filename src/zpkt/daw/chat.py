@@ -454,12 +454,15 @@ class Chat:
     def _state(self, project: Project) -> Row:
         """The song as the model and the checks take it, with the bars of its parts as far as the person told them."""
         state = chat_words.state(project)
-        lately: list[Row] = next((t["edits"] for t in reversed(self._before(state)) if t["edits"]), [])
+        before = self._before(state)
+        edits: list[Row] = next((t["edits"] for t in reversed(before) if t["edits"]), [])
+        lately = list(dict.fromkeys(edit["track"] for edit in edits))
         moved = chat_beats.last_moved([turn for turn in self.book.turns() if stands(turn)])
         return {
             **state,
             "sections": self.book.parts_named(state["bars"]),
-            "lately": list(dict.fromkeys(edit["track"] for edit in lately)),  # for "those clips" (zpkt.daw.chat_beats)
+            "lately": lately,  # for "those clips" (zpkt.daw.chat_beats)
+            "put": chat_beats.put_there([turn for turn in before if stands(turn)], lately),
             "moved": moved and chat_tracks.with_names_of_now([moved], state)[0],
         }
 
@@ -764,7 +767,7 @@ class Chat:
             texts = self._ask(turn, door, minds, rules, song, [asked])
             wrote, said, wrong, seen = self._read(texts, project, needs)
         own = chat_words.readings(texts)
-        meant, far = needs.readings(turn.message, own), list[Row]()
+        meant, far = needs.readings(turn.message, own, project, self._state(project)), list[Row]()
         texts = meant[0][1]
         if texts != own[0][1]:  # a kind has put the answer right
             wrote, said, wrong, seen = self._read(texts, project, needs)

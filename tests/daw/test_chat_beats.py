@@ -14,7 +14,7 @@ import soundfile as sf
 
 from tests.daw.test_chat import Ask, Row, ask, level, lines, song  # noqa: F401  (ask and song are fixtures)
 from zpkt.daw import chat_checks, chat_kinds, chat_tracks, chat_words, edits, openrouter
-from zpkt.daw.chat_beats import KIND
+from zpkt.daw.chat_beats import KIND, put_there
 from zpkt.daw.model import Project, ProjectError
 
 TRY = "Try starting the clips on different beats in the first measure: 2, 3, 4"
@@ -175,7 +175,66 @@ def test_clips_that_go_to_one_place_keep_their_distance(ask: Ask, sung: Project)
     assert one.say("start the last two clips on beat 2").lines == ["Vocals: move 80 88 to 1"]
     one.undo()
     apart = lines(shift(clip=[21, 1], to=[1, 2]), shift(clip=[22, 1], to=[9, 2]), shift(to=[1, 2]))
-    assert KIND.readings("", [("", [apart])]) == [("", [apart])]
+    assert KIND.readings("", [("", [apart])], sung, chat_words.state(sung)) == [("", [apart])]
+
+
+def test_the_clips_are_those_that_were_just_put_there(ask: Ask, sung: Project) -> None:
+    """The model moved all clips of the track, and inside the bar where they were: 9 of 10 answers on December 29, 2026."""
+    put = lines({"do": "copy", "track": "Vocals", "bars": [21, 21], "goal": 3}, {"do": "copy", "track": "Vocals", "bars": [22, 22], "goal": 6})  # fmt: skip
+    for bar in (3, 1):  # the two ways in which it had it wrong
+        answers = iter(
+            [put, lines(*(one for n in (2, 3, 4) for one in (says(f"start on beat {n}"), shift(to=[bar, n]))))]
+        )
+        one, server = ask(lambda _b, answers=answers: next(answers))
+        one.say("copy the last two vocal clips to bars 3 and 6")
+        turn = one.say(TRY)
+        assert [v["lines"] for v in turn.versions] == [[f"Vocals: move 8 24 to {to}"] for to in (1, 2, 3)]
+        assert {row["why"] for v in turn.versions for row in v["doubts"]} == {
+            "it covers a piece of the clip from bar 1"
+        }
+        assert '"track":"Vocals","bars":[3, 6]' in server.asked[-1]["messages"][-1]["content"]
+        one.undo()
+        assert len(places(sung)) == 4
+        assert one._state(sung)["put"] == {}  # what was undone is not there
+
+
+@pytest.mark.parametrize(
+    ("message", "raw", "becomes"),
+    [
+        ("start the clips a beat later", shift(by=1), {"bars": [3, 6], "by": 1}), ("shift them a beat later", shift(by=1), {"bars": [3, 6], "by": 1}),
+        ("shift all the clips a beat later", shift(by=1), {}), ("the clips of the vocals a beat later", shift(by=1), {}), ("vocals a beat later", shift(by=1), {}),
+        ("start the clip on beat 2", shift(clip=[1, 1], by=1), {}), ("the clips a beat later", {**shift(by=1), "track": "Kick"}, {}),
+        ("start the clips on beat 2 of the first bar", shift(bars=[3, 6], to=[3, 2]), {"bars": [3, 6], "to": [1, 2]}), ("start the clips on beat 2.5 of the first bar", shift(by=1.5), {"bars": [3, 6], "to": [1, 2.5]}),
+        ("start the clips on beat 2 of the first bar of the break", shift(bars=[3, 6], to=[3, 2]), {}), ("start the clips on beat 2", shift(bars=[3, 6], to=[3, 2]), {}),
+        ("the last two vocals on beat 2 of the first bar", shift(bars=[21, 22], to=[21, 2]), {}), ("the clips on beat 2 of the first bar", shift(to="soon"), {"bars": [3, 6], "to": "soon"}),
+    ],
+)  # fmt: skip
+def test_which_clips_and_which_first_bar(sung: Project, message: str, raw: Row, becomes: Row) -> None:
+    file = sung.track("Vocals")["clips"][0]["file"]
+    for at in (8, 20):
+        edits.change(sung, f"Vocals: audio {at} {file} length=4")
+    state = {**chat_words.state(sung), "put": {"Vocals": [3, 6]}}
+    ((_says, (text,)),) = KIND.readings(message, [("", [lines(raw)])], sung, state)
+    assert chat_words.read(text)[0] == [{"do": "shift", "track": "Vocals", **becomes} if becomes else raw]
+
+
+def test_the_first_bar_may_be_the_one_that_they_begin_in(ask: Ask, sung: Project) -> None:
+    """Far from the start of the song that is a fair reading, so it is made and said."""
+    one, _server = ask(lambda _b: lines(shift(bars=[21, 22], to=[21, 2])))
+    turn = one.say("start the last two vocal clips on beat 2 of the first measure")
+    assert turn.lines == ["Vocals: move 80 88 to 81"]
+    assert [row["why"] for row in turn.doubts] == ["you said the first measure, and this is bar 21, where they begin"]
+
+
+def test_where_the_last_edits_put_clips() -> None:
+    turns = [
+        {"edits": [{"do": "copy", "track": "Pad", "bars": [1, 4], "goal": 9}, {"do": "copy", "track": "Kick", "bars": [1, 1], "goal": 2}]},
+        {"edits": [{"do": "repeat", "track": "Vocals", "bars": [40, 40], "into": [2, 2], "goal": 2}, {"do": "repeat", "track": "Vocals", "bars": [96, 96], "into": [10, 12], "goal": 10}, level("Pad", 1)]},
+        {"edits": [{"do": "shift", "track": "Kick", "from": 4.0, "until": 8.0, "beats": 1.0}]},
+    ]  # fmt: skip
+    names = ["Vocals", "Kick", "Pad"]
+    assert put_there(turns, names) == {"Kick": [2, 3], "Vocals": [2, 12], "Pad": [9, 12]}
+    assert put_there(turns, ["Pad"]) == {"Pad": [9, 12]} and put_there([], names) == {} == put_there(turns, [])
 
 
 def test_shift_them_back_takes_back_the_last_move_alone(ask: Ask, sung: Project) -> None:

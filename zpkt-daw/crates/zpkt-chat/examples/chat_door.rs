@@ -74,7 +74,7 @@ fn answer(asked: &Value) -> Result<Value, Wrong> {
     let (before, edits) = (rows(&asked["before"]), rows(&asked["edits"]));
     let state = || {
         let mut state = words::state(&project());
-        for name in ["sections", "lately", "moved"] {
+        for name in ["sections", "lately", "put", "moved"] {
             state.extend(asked.get(name).map(|value| (name.to_owned(), value.clone())));
         }
         state
@@ -164,7 +164,11 @@ fn answer(asked: &Value) -> Result<Value, Wrong> {
                 checks::undone(&checks::song_of(&state), said, &edits),
                 beats::last_moved(&before),
                 tracks::with_names_of_now(&before, &state),
-                Beats.readings(said, words::readings(&texts(&asked["texts"]))),
+                texts(&asked["texts"])
+                    .into_iter()
+                    .map(|one| Beats.readings(said, words::readings(&[one]), &project, &state))
+                    .collect::<Vec<_>>(),
+                beats::put_there(&before, &texts(&asked["lately"])),
                 edits.iter().map(|edit| Beats.checked(edit, edit)).collect::<Vec<_>>(),
             ])
         }

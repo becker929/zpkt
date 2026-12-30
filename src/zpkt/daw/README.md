@@ -724,6 +724,8 @@ What to know:
   (`chat_arrange.py`). So does "let Kick 2 play what Kick plays", for two tracks of the same kind.
 - Clips go to any beat (`chat_beats.py`): "start the vocals on beat 3", "the hats half a beat later".
   - "Try beats 2, 3 and 4" gives you A, B and C beside the song as it is.
+  - "The clips" are those that your last edits put there. "The vocal clips" are all of that track.
+  - "The first measure" is bar 1 of the song. For clips that begin after bar 8 it can be their own bar, and the answer says so.
   - "Shift them back" takes back the last move alone. What you edited since stays.
   - A clip that lands on another one covers a piece of it, and the answer says so.
   - For such a message the model hears where the clips of those tracks begin and end. It hears no names of clips.

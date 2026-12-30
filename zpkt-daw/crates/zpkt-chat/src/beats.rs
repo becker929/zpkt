@@ -24,6 +24,7 @@ use std::collections::HashSet;
 use serde_json::{Value, json};
 use zpkt_base::json::{self, PLAIN};
 use zpkt_base::project::{get, list, number, text, truthy};
+use zpkt_words::message::Message;
 use zpkt_words::orders::Edit;
 use zpkt_words::words::BAR;
 use zpkt_words::{Project, Row, py, rx};
@@ -64,6 +65,21 @@ fn back() -> &'static zpkt_words::rx::Rx {
 
 const WORDS: [(&str, u8); 8] =
     [("one", 1), ("two", 2), ("three", 3), ("four", 4), ("first", 1), ("second", 2), ("third", 3), ("fourth", 4)];
+
+/// "The clips", "those two clips". Not "the clips of the pad", which has a # for each letter of a track's name.
+fn the_clips() -> &'static zpkt_words::rx::Rx {
+    rx!(concat!(
+        r"(?i)\b(?:the|those|these|both|two|three|four)\s+(?:(?:two|three|four|new|copied|moved)\s+)?(?:clips|copies)\b(?! (?:of|in|on|from) (?:the )?#)",
+        r"|\b(?:the|that|this)\s+(?:(?:new|copied|moved)\s+)?(?:clip|copy)\b(?! (?:of|in|on|from) (?:the )?#)"
+    ))
+}
+
+fn first_bar() -> &'static zpkt_words::rx::Rx {
+    rx!(r"(?i)\b(?:first|1st) (?:measure|bar)\b(?! (?:of|in) (?!the (?:song|track|arrangement)\b))")
+}
+
+/// Bars: for clips that begin in these, "the first measure" is bar 1 of the song.
+const NEAR_THE_START: i64 = 8;
 
 fn is(edit: &Edit, does: &str) -> bool {
     edit.get("do").is_some_and(|own| own == does)
@@ -113,19 +129,33 @@ impl Kind for Beats {
         } else {
             "No clip was moved so far, so there is no move to take back. When the message wants that, say so, and say where the clips are.".into()
         };
+        let put = song.get("put").and_then(Value::as_object).filter(|put| !put.is_empty());
+        let told = |bars: &Value| json::dumps(bars, PLAIN);
+        let those = |put: &Row| {
+            let each = put.iter().map(|(name, bars)| format!(r#""track":{},"bars":{}"#, json!(name), told(bars)));
+            each.collect::<Vec<_>>().join("; ")
+        };
+        let mine = put.map_or_else(
+            || r#""The clips" are all of T."#.to_owned(),
+            |put| format!(r#""The clips" or "those clips" are those that your last edits put there, and not the others of that track. Write them so: {}."#, those(put)),
+        );
+        let some = put
+            .and_then(|put| put.values().next())
+            .map_or_else(String::new, |bars| format!(r#","bars":{}"#, told(bars)));
         format!(
             r#"{{"do":"shift","track":T,"by":1}}  the clips of T begin that many beats later. "by":-1 is earlier, 0.5 is half a beat and 4 a bar. Clips can go to any beat
 "to":[1,2] in place of "by": the first of these clips begins at bar 1, beat 2, and the others keep their distance to it.
 Which clips: "clip":[5,3] only the one that begins at bar 5, beat 3. "bars":[1,8] those that begin in these bars. Neither of them: all of T.
 "tracks" may be there in place of "track", also as a list of names. They move together. "copy":true leaves the clips where they are, and puts copies there.
 {back}
-"The clips" or "those clips" are those that your last edit put there. Without such an edit they are all of T.
+{mine}
+"The first measure" is bar 1 of the song, so its beat 2 is "to":[1,2]. Only for clips that begin after bar {NEAR_THE_START} it is the bar that they begin in.
 Several clips of a track move in one edit: "to" is the place of the first of them. Never send two edits that go to the same place.
 When the message has several places to try, each is one meaning, with a line before its edit. Each begins from the song as it is now:
 {{"do":"reading","says":"start on beat 2"}}
-{{"do":"shift","track":T,"to":[1,2]}}
+{{"do":"shift","track":T{some},"to":[1,2]}}
 {{"do":"reading","says":"start on beat 3"}}
-{{"do":"shift","track":T,"to":[1,3]}}"#
+{{"do":"shift","track":T{some},"to":[1,3]}}"#
         )
     }
 
@@ -235,6 +265,12 @@ When the message has several places to try, each is one meaning, with a line bef
         {
             return format!("you didn't say {}", bars_told(those));
         }
+        let from = beats(edit, "from");
+        let (bar, own) = (bar_and_beat((from + by).max(0.0)).0, bar_and_beat(from.max(0.0)).0);
+        if by != 0.0 && !named.is_empty() && bar == own && own != 1 && first_bar().has(message) {
+            let begins = if edit.get("clips").and_then(Value::as_i64) == Some(1) { "it begins" } else { "they begin" };
+            return format!("you said the first measure, and this is bar {bar}, where {begins}");
+        }
         let some = [cost(edit), stays(project, edit)];
         some.into_iter().filter(|why| !why.is_empty()).collect::<Vec<_>>().join(". ")
     }
@@ -263,11 +299,14 @@ When the message has several places to try, each is one meaning, with a line bef
         out
     }
 
-    /// A post hoc model adapter: "try beats 2, 3 and 4", answered with three moves of the same clips and no names. One after the
-    /// other they would end at the last place. So each becomes a meaning.
-    fn readings(&self, _message: &str, meant: Vec<Meaning>) -> Vec<Meaning> {
+    /// Three post hoc model adapters. Two clips that are sent to the same place would cover each other, so they go there together
+    /// (`together`). "The clips" are those of the last edits, and "the first measure" is bar 1 (`as_meant`). And "try beats 2, 3
+    /// and 4", answered with three moves of the same clips and no names, would end at the last place. So each of them becomes a
+    /// meaning.
+    fn readings(&self, message: &str, meant: Vec<Meaning>, project: &Project, song: &Row) -> Vec<Meaning> {
+        let put = |text: &String| as_meant(message, together(text), project, song);
         let meant: Vec<Meaning> =
-            meant.into_iter().map(|(says, texts)| (says, texts.iter().map(|text| together(text)).collect())).collect();
+            meant.into_iter().map(|(says, texts)| (says, texts.iter().map(put).collect())).collect();
         let [(_, texts)] = meant.as_slice() else { return meant };
         let [one] = texts.as_slice() else { return meant };
         let (mut found, said, broken) = words::read(one);
@@ -543,6 +582,88 @@ fn together(text: &str) -> String {
     said.into_iter().chain(edits).collect::<Vec<_>>().join("\n")
 }
 
+/// The answer with the clips and the bar that the message means. On December 29, 2026, the model moved every clip of a track for
+/// "try starting the clips on different beats in the first measure", and on the beats of the bar that they were in.
+fn as_meant(message: &str, answer: String, project: &Project, song: &Row) -> String {
+    let (found, said, _broken) = words::read(&answer);
+    let checked = checks::song_of(song);
+    let bare = checks::without_names(&checked, message, false);
+    let holds =
+        |name: &String| words::track(song, name).is_some_and(|t| matches!(text(t, "kind"), "audio" | "midi" | "group"));
+    let names_one = Message::new(&checked, message).hits.iter().any(|hit| hit.names.iter().any(holds));
+    let every = rx!(r"(?i)\b(?:all|every|each|whole|entire|everything)\b").has(&bare);
+    let them = rx!(r"(?i)\b(?:them|they|those|these)\b").has(&bare) && !names_one;
+    let mine = !every && (the_clips().has(&bare) || them);
+    let named = if first_bar().has(message) { beats_said(message) } else { vec![] };
+    let put = |raw: &Edit| {
+        let mut own = raw.clone();
+        if is(raw, "shift") {
+            if mine && let Ok(Some(better)) = those(&own, project, song) {
+                own = better;
+            }
+            if !named.is_empty()
+                && let Ok(Some(better)) = in_bar_1(&own, &named, project, song)
+            {
+                own = better;
+            }
+        }
+        own
+    };
+    let out: Vec<Edit> = found.iter().map(put).collect();
+    if out == found {
+        return answer;
+    }
+    let edits = out.into_iter().map(|raw| json::dumps(&Value::Object(raw), PLAIN));
+    Some(said).filter(|said| !said.is_empty()).into_iter().chain(edits).collect::<Vec<_>>().join("\n")
+}
+
+/// A move of all clips of a track as one of those that the last edits put there. None: it stays as it is.
+fn those(raw: &Edit, project: &Project, song: &Row) -> Result<Option<Edit>, Wrong> {
+    let names = tracks_of(raw, song)?;
+    let put = song.get("put").and_then(Value::as_object);
+    let place = |name: &String| put.and_then(|put| put.get(name)).and_then(pair);
+    let (Some(places), false) =
+        (names.iter().map(place).collect::<Option<Vec<_>>>(), py::yes(raw, "clip") || py::yes(raw, "bars"))
+    else {
+        return Ok(None);
+    };
+    let mut some: Vec<i64> = Vec::new();
+    for (name, (first, last)) in names.iter().zip(places) {
+        let bars: Vec<i64> =
+            clips(project, name).into_iter().map(|clip| bar_and_beat(number(clip, "start")).0).collect();
+        let there: Vec<i64> = bars.iter().copied().filter(|bar| (first..=last).contains(bar)).collect();
+        if there.is_empty() || there.len() == bars.len() {
+            return Ok(None);
+        }
+        some.extend(there);
+    }
+    Ok(some.iter().min().zip(some.iter().max()).map(|(first, last)| {
+        let mut out = raw.clone();
+        out.insert("bars".into(), json!([first, last]));
+        out
+    }))
+}
+
+/// A move inside the bar that the clips begin in as one to the same beat of bar 1, if they begin near the start of the song.
+fn in_bar_1(raw: &Edit, named: &[f64], project: &Project, song: &Row) -> Result<Option<Edit>, Wrong> {
+    let mut first = f64::INFINITY;
+    for name in &tracks_of(raw, song)? {
+        first = taken(project, name, raw, song)?.map_or(first, |span| first.min(number_of(&span.begin)));
+    }
+    let to = match given(raw, "to") {
+        Some(to) => Some(beat_of(to)?),
+        None => raw.get("by").and_then(Value::as_f64).map(|by| first + by),
+    };
+    let Some(to) = to.filter(|to| to.is_finite()) else { return Ok(None) };
+    let (own, (bar, beat)) = (bar_and_beat(first).0, bar_and_beat(to));
+    if !(2..=NEAR_THE_START).contains(&own) || bar != own || !named.contains(&beat) {
+        return Ok(None);
+    }
+    let mut out: Edit = raw.iter().filter(|(k, _)| !matches!(k.as_str(), "to" | "by")).map(both).collect();
+    out.insert("to".into(), if beat.fract() == 0.0 { json!([1, beat as i64]) } else { json!([1, beat]) });
+    Ok(Some(out))
+}
+
 /// A name for one of several places.
 fn says(raw: &Edit) -> String {
     match given(raw, "to") {
@@ -589,6 +710,40 @@ pub fn last_moved(turns: &[Row]) -> Option<Row> {
         let there = !its.is_empty() && !gone.contains(&id);
         there.then(|| Row::from_iter([("id".to_owned(), id.clone()), ("edits".to_owned(), json!(its))]))
     })
+}
+
+/// The bars in which the last edits put clips, for each of these tracks: {"Vox": [2, 10]}. `turns`: those that stand, the oldest
+/// first.
+pub fn put_there(turns: &[Row], tracks: &[String]) -> Row {
+    let mut out = Row::new();
+    for turn in turns.iter().rev() {
+        let mut found: Vec<(String, i64, i64)> = Vec::new();
+        for edit in rows(turn, "edits") {
+            let whole = |name: &str| edit.get(name).and_then(Value::as_i64);
+            let bars = |name: &str| edit.get(name).and_then(pair);
+            let place = match edit.get("do").and_then(Value::as_str).unwrap_or("") {
+                "copy" | "move" => bars("bars").zip(whole("goal")).map(|((a, b), goal)| (goal, goal + b - a)),
+                "repeat" => whole("goal").zip(bars("into")).map(|(goal, (_, last))| (goal, last)),
+                "shift" if edit.contains_key("from") => {
+                    let by = beats(&edit, "beats");
+                    let last = ((beats(&edit, "until") + by) / BAR * 1e6).round_ties_even() / 1e6;
+                    Some((bar_and_beat((beats(&edit, "from") + by).max(0.0)).0, last.ceil() as i64))
+                }
+                _ => None,
+            };
+            let Some((first, last)) = place else { continue };
+            match found.iter_mut().find(|(name, ..)| name == track_of(&edit)) {
+                Some((_, low, high)) => (*low, *high) = (first.min(last).min(*low), first.max(last).max(*high)),
+                None => found.push((track_of(&edit).to_owned(), first.min(last), first.max(last))),
+            }
+        }
+        for (name, first, last) in found {
+            if tracks.contains(&name) && !out.contains_key(&name) {
+                out.insert(name, json!([first, last]));
+            }
+        }
+    }
+    out
 }
 
 /// The last move the other way round, for each track that it moved.

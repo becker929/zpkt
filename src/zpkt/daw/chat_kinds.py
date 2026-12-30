@@ -94,7 +94,7 @@ class Kind:
         """The edit as zpkt.daw.chat_checks holds it against the message. "placed": the kind looks at the place itself."""
         return {k: v for k, v in edit.items() if k != "goal"}  # nobody has to say where it begins to sound
 
-    def readings(self, message: str, meant: list[tuple[str, list[str]]]) -> list[tuple[str, list[str]]]:
+    def readings(self, message: str, meant: list[tuple[str, list[str]]], project: Project, song: Row) -> list[tuple[str, list[str]]]:  # fmt: skip
         """The meanings of a message (chat_words.readings), for a kind that knows better which ones there are."""
         return meant
 
@@ -148,9 +148,9 @@ class Needed:
     def ways(self, message: str, song: Row) -> tuple[str, ...]:
         return next((ways for kind in self.told if (ways := kind.ways(message, song))), ())
 
-    def readings(self, message: str, meant: list[tuple[str, list[str]]]) -> list[tuple[str, list[str]]]:
+    def readings(self, message: str, meant: list[tuple[str, list[str]]], project: Project, song: Row) -> list[tuple[str, list[str]]]:  # fmt: skip
         for kind in self.told:
-            meant = kind.readings(message, meant)
+            meant = kind.readings(message, meant, project, song)
         return meant
 
     def minds(self, minds: tuple[openrouter.Mind, ...]) -> tuple[openrouter.Mind, ...]:

@@ -764,8 +764,11 @@ impl Chat {
         let mut state = words::state(project);
         let bars = state.get("bars").and_then(Value::as_i64).unwrap_or(1);
         state.insert("sections".into(), self.book.parts_named(bars).into());
-        let lately = self.before(&state).iter().rev().map(|turn| rows(turn, "edits")).find(|edits| !edits.is_empty());
+        let before = self.before(&state);
+        let lately = before.iter().rev().map(|turn| rows(turn, "edits")).find(|edits| !edits.is_empty());
         let lately = once(lately.iter().flatten().map(|edit| track_of(edit).to_owned()));
+        let before: Vec<Row> = before.into_iter().filter(stands).collect();
+        state.insert("put".into(), beats::put_there(&before, &lately).into());
         let moved: Vec<Row> = self.book.turns().into_iter().filter(stands).collect();
         let moved = beats::last_moved(&moved).map(|moved| tracks::with_names_of_now(&[moved], &state));
         state.insert("lately".into(), json!(lately)); // for "those clips" (`crate::beats`)
@@ -1208,7 +1211,7 @@ impl Chat {
         }
         let own = words::readings(&texts);
         texts.clone_from(&own[0].1);
-        let (meant, mut far) = (needs.readings(&turn.message, own), Vec::new());
+        let (meant, mut far) = (needs.readings(&turn.message, own, project, &self.state(project)), Vec::new());
         if texts != meant[0].1 {
             texts.clone_from(&meant[0].1); // a kind has put the answer right
             read = self.read(&texts, project, needs, vec![]);
