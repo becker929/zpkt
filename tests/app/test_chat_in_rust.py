@@ -373,3 +373,24 @@ def test_the_app_starts_when_a_person_opens_one_of_its_pages_and_ends_by_itself(
     finally:
         pages.end()
     until(False)  # it ends with the pages
+
+
+@of_the_port
+def test_the_script_for_the_mac_tells_whether_python_starts(app: Any, tmp_path: Path) -> None:
+    """scripts/chat_without_python.sh. The tests beside this one start Python too, so only a Python that it has to find counts."""
+    env = {**os.environ, "ZPKT": PROGRAM, "ZPKT_PYTHON": "off", "ZPKT_DAW_RUST": "on", "ZPKT_CHAT_STAND_IN": str(app.model.server.server_address[1])}  # fmt: skip
+    ask = ["bash", str(REPO / "scripts/chat_without_python.sh"), "Secret name", app.url]
+    good = subprocess.run(ask, env=env, capture_output=True, text=True, timeout=90).stdout
+    checks = [line for line in good.splitlines() if line.startswith(("PASS", "FAIL"))]
+    assert len(checks) == 8 and all(line.startswith("PASS") for line in checks[:-1]), good
+    assert "4 tracks are heard in the song" in good and "not made yet" in good
+    wrapped = tmp_path / "wrapped"  # a zpkt that asks Python first
+    wrapped.write_text(
+        f'#!/bin/sh\n{sys.executable} -c "import time; time.sleep(1)" zpkt-tests-own\nexec {PROGRAM} "$@"\n'
+    )
+    wrapped.chmod(0o755)
+    bad = subprocess.run([*ask, "hats 6 dB down"], env={**env, "ZPKT": str(wrapped)}, capture_output=True, text=True, timeout=90)  # fmt: skip
+    assert bad.returncode == 1 and "FAIL  no Python of zpkt started" in bad.stdout, bad.stdout
+    assert "zpkt-tests-own" in bad.stdout.partition("started meanwhile:")[2]
+    lost = subprocess.run([*ask[:2], "No such song", app.url], env=env, capture_output=True, text=True, timeout=90)
+    assert lost.returncode == 1 and "FAIL  the song's track view answers" in lost.stdout, lost.stdout

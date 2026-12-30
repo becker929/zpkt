@@ -741,6 +741,7 @@ What to know:
 - `daw_chat_program` names another `zpkt` that makes the edits and the sound. Without it that is the program in Rust, if you have built it.
 - The conversation, the sounds of the last 20 steps and the cost are in `<data_dir>/daw/chat`, for you alone.
 - In shadow mode your own message is the prompt, so nothing changes there.
+- `scripts/chat_without_python.sh SONG` checks that the chat and its page in Rust work with no Python. It leaves the song as it is.
 
 **The same on a page**, for the phone and the Mac: `/daw/chat` in the app (`zpkt.app.chat_page`). It is off with the same
 switch.
