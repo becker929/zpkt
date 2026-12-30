@@ -74,7 +74,7 @@ sed 's/^/      /' "$WORK/tried"
 
 # the song as the page plays it, read as an iPhone reads it: Apple's decoder once found no sample in a file that others play
 tries=0
-while page /daw/chat/now "song=$SONG" >"$WORK/code" && ! grep -q '"ready": *true' "$WORK/page" && [ "$tries" -lt 120 ]; do
+while page /daw/chat/now "song=$SONG" >"$WORK/code" && ! grep -q '"ready": *true' "$WORK/page" && [ -n "$state" ] && [ "$tries" -lt 120 ]; do
   tries=$((tries + 1))
   sleep 0.5
 done
