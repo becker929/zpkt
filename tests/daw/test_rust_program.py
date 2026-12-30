@@ -170,3 +170,31 @@ def test_a_cache_stays_small_while_plug_ins_are_kept_open(tmp_path: Path) -> Non
     finally:
         subprocess.run([PROGRAM, "daw", "keep", "--stop"], env=env, capture_output=True)
     assert made > 4 * gb * 1e9 and max(held) <= 1.5 * gb * 1e9, held
+
+
+def test_an_earlier_state_of_a_song_is_heard_as_it_was(tmp_path: Path) -> None:
+    """`--state FILE`: with an edit on it, while the song itself has gone on. Python and Rust."""
+    from tests.daw.chat_song import a_song
+    from tests.daw.test_rest import heard
+    from zpkt.daw import edits
+
+    song = a_song(tmp_path / "song")
+    earlier = tmp_path / "earlier.json"
+    shutil.copy(song.dir / "project.json", earlier)
+    quieter, _ = heard(song, "--variant=Kick.volume=-10dB")
+    edits.change(song, "Pad.on=false")
+    song.save()
+    now = (song.dir / "project.json").read_bytes()
+    asked = ["--rest", "--variant=Kick.volume=-10dB", f"--state={earlier}"]
+    sound, _ = heard(song, *asked)
+    assert np.abs(sound - quieter).max() < 1e-6 and np.abs(heard(song, *asked[:2])[0] - quieter).max() > 1e-3
+    env = {**os.environ, "ZPKT_DATA_DIR": str(tmp_path / "data"), "ZPKT_DAW_RUST": "on", "ZPKT_PYTHON": "off", "ZPKT_DAW_KEEP": "off"}  # fmt: skip
+    program = [PROGRAM, "daw", "render", str(song.dir)]
+    ran = subprocess.run([*program, *asked, "--json"], env=env, capture_output=True, text=True)
+    assert ran.returncode == 0, ran.stderr
+    [file] = [row["file"] for row in json.loads(ran.stdout)["files"].values()]
+    assert np.abs(sf.read(file)[0] - quieter).max() < 1e-6 and (song.dir / "project.json").read_bytes() == now
+    for text, why in (("{", "is no state of a song"), ('{"name": "another"}', "is no earlier state of Secret name")):
+        earlier.write_text(text)
+        ran = subprocess.run([*program, f"--state={earlier}"], env=env, capture_output=True, text=True)
+        assert ran.returncode == 1 and f"earlier.json {why}" in ran.stdout + ran.stderr

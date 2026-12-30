@@ -204,6 +204,18 @@ fn told(why: Stopped) -> Failed {
     }
 }
 
+/// The song in an earlier project.json of it, with the sounds and the renders of the one that is there.
+fn as_it_was(song: Project, file: &Path) -> Result<Project> {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let no = |why: String| Error(format!("{name} is no state of a song: {why}"));
+    let held = std::fs::read(file).map_err(|why| no(why.to_string()))?;
+    let data: Value = serde_json::from_slice(&held).map_err(|why| no(why.to_string()))?;
+    if ["name", "version", "source"].iter().any(|field| data.get(*field) != song.data.get(*field)) {
+        return Err(Error(format!("{name} is no earlier state of {}", song.name())));
+    }
+    Ok(Project { dir: song.dir, data })
+}
+
 /// Render what was asked for. Answers the code to end with.
 pub fn render(rig: &Rig, args: &Args, talk: &Talk, keeper: Option<&Arc<Keeper>>) -> std::result::Result<i32, Failed> {
     if goes_to_live(args) {
@@ -217,7 +229,7 @@ pub fn render(rig: &Rig, args: &Args, talk: &Talk, keeper: Option<&Arc<Keeper>>)
     let key = args.text("project").unwrap_or_default();
     let version = args.text("version").filter(|version| !version.is_empty() && *version != versions::NOW);
     let (original, table, wanted) = if let Some(version) = version {
-        if !args.texts("vary").is_empty() || !args.texts("variant").is_empty() {
+        if !args.texts("vary").is_empty() || !args.texts("variant").is_empty() || args.text("state").is_some() {
             return Err(Error("a version is rendered as it is: open it to try edits on it".into()).into());
         }
         let song = runs::find(rig, key).map_err(|why| Failed(why.to_string()))?;
@@ -226,7 +238,10 @@ pub fn render(rig: &Rig, args: &Args, talk: &Talk, keeper: Option<&Arc<Keeper>>)
         taken.changed.iter().for_each(|line| (talk.err)(&format!("{label}: {line}")));
         (taken.project, taken.table, vec![(label, Vec::new())])
     } else {
-        let song = commands::current_as(rig, key, &*talk.out)?;
+        let mut song = commands::current_as(rig, key, &*talk.out)?;
+        if let Some(file) = args.text("state") {
+            song = as_it_was(song, Path::new(file))?;
+        }
         let table = substitute::table(&song)?;
         (song, table, edits::variants(args.texts("vary"), args.texts("variant"))?)
     };

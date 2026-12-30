@@ -173,6 +173,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "--vary", action="append", default=[], metavar="EDIT", help='a variant per value: "a.volume=-6dB,-3dB,0dB"'
     )
     c.add_argument("--version", metavar="VERSION", help="render this version of the song (its number or its name)")
+    c.add_argument("--state", metavar="FILE", help="render the song as it was in FILE, an earlier project.json of it")
     c.add_argument("--to", metavar="FILE", help="put the finished file here as well. zpkt never deletes it there")
     c.add_argument(
         "--into", metavar="FOLDER", help="put the files here, for who measures them. They are no render of the song's"
@@ -643,13 +644,24 @@ def _door(args: argparse.Namespace) -> Any:
     return livepatch.Door(restore=not args.stay)
 
 
+def _as_it_was(project: Project, file: Path) -> Project:
+    """The song in an earlier project.json of it, with the sounds and the renders of the one that is there."""
+    try:
+        data = json.loads(file.read_bytes())
+    except (OSError, ValueError) as why:
+        raise ProjectError(f"{file.name} is no state of a song: {why}") from None
+    if not isinstance(data, dict) or any(data.get(k) != project.data.get(k) for k in ("name", "version", "source")):
+        raise ProjectError(f"{file.name} is no earlier state of {project.data['name']}")
+    return Project(project.dir, data)
+
+
 def _render(args: argparse.Namespace) -> int:
     from zpkt.daw import first, keep
     from zpkt.daw.render import NeedsLive, Render
 
     label, table = "", None
     if args.version and args.version != versions.NOW:
-        if args.vary or args.variant:
+        if args.vary or args.variant or args.state:
             raise ProjectError("a version is rendered as it is: open it to try edits on it")
         row, project, table, changed = versions.taken(runs.find(args.project), args.version)
         label = f"version {row['n']}"
@@ -657,6 +669,8 @@ def _render(args: argparse.Namespace) -> int:
             _aside(f"{label}: {line}")
     else:
         project = _current(args.project)
+        if args.state:
+            project = _as_it_was(project, Path(args.state))
     original, targets = project, args.track or ["Main"]
     wanted = [(label, [])] if label else edits.variants(args.vary, args.variant)
     if args.to and len(targets) * max(1, len(wanted)) != 1:
