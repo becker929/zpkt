@@ -179,7 +179,7 @@ def test_a_fader_counts_in_the_bars_with_clips(begin: Callable[..., hard.Asker])
 
 def test_the_answers_of_an_earlier_run_are_judged_again(begin: Callable[..., hard.Asker], tmp_path: Path) -> None:
     """The chat and the marks are of today, the answers of then. What it cost stays, and nobody is asked."""
-    asker = begin("now", "off")
+    asker = begin(view="off")
     then = [asker.ask(EACH["needle-2"], 0, bad=bad) for bad in (False, True)]
     then[1].wording, then[1].verdict, then[1].dollars = 2, "right", 0.25  # as a check that was too lax had it
     hard.save(tmp_path / "out", HELD, then)
@@ -189,7 +189,7 @@ def test_the_answers_of_an_earlier_run_are_judged_again(begin: Callable[..., har
     assert [(row.verdict, row.wording, row.dollars) for row in now] == [("right", 1, 0.0), ("wrong", 2, 0.25)]
     told = hard.other(old, now)
     assert "1 of 2 are judged otherwise" in told and "right      -> wrong" in told
-    assert "said: Bass warble" in hard.told_short(now[1]) and "said:" not in hard.told_short(now[0])
+    assert "said: Bass warbles 2" in hard.told_short(now[1]) and "said:" not in hard.told_short(now[0])
 
 
 def test_a_chat_that_asks_more_than_then_has_no_answer(begin: Callable[..., hard.Asker]) -> None:
