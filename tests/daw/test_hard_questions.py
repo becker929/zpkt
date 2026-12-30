@@ -160,3 +160,40 @@ def test_no_answer_is_not_a_right_one(tmp_path: Path) -> None:
     got = hard.earlier([tmp_path])[0]
     assert (got.verdict, got.why, got.view) == ("unanswered", ["too slow"], "looks")
     assert "| **All of these** | 0 of 0 |" in hard.table(HELD, [got]) and "1 got no answer" in hard.table(HELD, [got])
+
+
+def test_a_fader_counts_in_the_bars_with_clips(begin: Callable[..., hard.Asker]) -> None:
+    """Bars 1 to 8 are all of a track that has no other bars. For another one it is a part, also when the rest isn't heard now."""
+    asker = begin()
+    names, song = asker.begin("today").names, asker.session.song()
+
+    def wrong(track: str, *bars: int) -> str:
+        some = [{"do": "pan", "track": names[track], "side": "left", "far": 20}, {"do": "level", "track": names[track], "by": -2}]  # fmt: skip
+        now = judge.chat_words.tried(song, judge.whole([{**one, "bars": list(bars)} if bars else one for one in some], song))[0]  # fmt: skip
+        after = judge.After({"no_sound": ""}, song, now, asker.session.run)
+        return "; ".join(judge.wrong([{"as": some}, {"level": [names[track]], "by": [-2.05, -1.95]}], after))
+
+    assert not wrong("old_kick") and not wrong("old_kick", 1, 8)
+    assert "not as it should be: perc 2" in wrong("hats_b", 1, 8) and "(-14 to -16 and -14)" in wrong("hats_b", 1, 8)
+
+
+def test_the_answers_of_an_earlier_run_are_judged_again(begin: Callable[..., hard.Asker], tmp_path: Path) -> None:
+    """The chat and the marks are of today, the answers of then. What it cost stays, and nobody is asked."""
+    asker = begin(view="off")
+    then = [asker.ask(EACH["needle-2"], 0, bad=bad) for bad in (False, True)]
+    then[1].wording, then[1].verdict, then[1].dollars = 2, "right", 0.25  # as a check that was too lax had it
+    hard.save(tmp_path / "out", HELD, then)
+    old = hard.earlier([tmp_path / "out"])
+    asker.session.door = hard.Again()
+    now = [asker.again(EACH[row.id], row) for row in old]
+    assert [(row.verdict, row.wording, row.dollars) for row in now] == [("right", 1, 0.0), ("wrong", 2, 0.25)]
+    told = hard.other(old, now)
+    assert "1 of 2 are judged otherwise" in told and "right      -> wrong" in told
+    assert "said: Bass warbles 2" in hard.told_short(now[1]) and "said:" not in hard.told_short(now[0])
+
+
+def test_a_chat_that_asks_more_than_then_has_no_answer(begin: Callable[..., hard.Asker]) -> None:
+    asker = begin()
+    asker.session.door = hard.Again()
+    got = asker.again(EACH["nothing-2"], hard.Got("nothing-2", "nothing", "deepseek", "then", "looks", 1, "hmm"))
+    assert got.verdict == "unanswered" and hard.NEW_ASK in got.why[0]
