@@ -47,6 +47,12 @@ const NAMING: &str = "\n
 Give what you make a name. Write it on a line of its own before the edits: {\"do\":\"name\",\"says\":\"Tighter low end\"}. It has 1 to 4
 words and 28 letters or fewer, and tells what the person hears, not which knob moves. When you send several meanings, each has its own name,
 right after its line {\"do\":\"reading\"}, and no two are alike. An answer without edits has none.";
+/// What zpkt does by itself. Its page sends such a line back to it (`Turn::more`, "then"), so only where versions get names.
+const ITSELF: &str = "\n
+The person listens in zpkt, which plays, loops and solos by itself. It never needs an edit for that. When a message, or a part of it, only
+wants to hear something, write what zpkt shall do on a line of its own, after the edits if there are any: {\"do\":\"zpkt\",\"say\":\"loop bars 9 to 16\"}.
+\"say\" is one of: \"play from bar 9\", \"loop bars 9 to 16\", \"solo Kick and Clap\", \"unsolo\". Never copy, move, repeat or mute anything so that
+the person can hear it. \"Loop bars 1 to 8 four times\" asks for copies, so that is an edit. zpkt also has \"undo\", which only the person types.";
 /// How the versions of a vague message differ: each goes about it in another way.
 pub const WAYS: [&str; 3] = [
     "with levels, the plainest way to get what the person wants",
@@ -61,9 +67,9 @@ const FIELDS: [&str; 15] = [
 
 // ---- the song ---------------------------------------------------------------------------------------------------------
 
-/// The rules, with the one on names where `named`.
+/// The rules, with those on names and on zpkt itself where `named`, which the page is.
 pub fn rules(named: bool) -> &'static str {
-    static BOTH: LazyLock<String> = LazyLock::new(|| format!("{RULES}{NAMING}"));
+    static BOTH: LazyLock<String> = LazyLock::new(|| format!("{RULES}{NAMING}{ITSELF}"));
     if named { &BOTH } else { RULES }
 }
 
@@ -602,6 +608,11 @@ pub fn name_in(texts: &[String]) -> String {
 
 pub fn is_name(raw: &Edit) -> bool {
     raw.get("do").is_some_and(|does| does == "name")
+}
+
+/// What a model gives back to zpkt itself: "loop bars 9 to 16".
+pub fn for_zpkt(raw: &Edit) -> Option<String> {
+    raw.get("do").is_some_and(|does| does == "zpkt").then(|| py::said(raw, "say").trim().to_owned())
 }
 
 /// Every version of an answer that gives several, each as an answer of its own.
