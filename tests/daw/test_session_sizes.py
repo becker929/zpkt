@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import argparse
+import subprocess
+from pathlib import Path
 from typing import Any
 
+import pytest
 from scripts import session_sizes as sizes
 
 
@@ -19,6 +23,25 @@ def test_the_kick_has_to_be_found_whole() -> None:
     assert sizes.one_kick([{**row, "kind": "bass"}, row], ["A", "B", "C"])
     assert not sizes.one_kick([{**row, "tracks": ["A", "B"]}, {**row, "tracks": ["C"]}], ["A", "B", "C"])
     assert not sizes.one_kick([{**row, "kind": "bass"}], ["A", "B", "C"])
+
+
+def test_a_run_finds_the_songs_of_the_rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The sizes are measured in a data folder of their own, and the runs after it need the person's again."""
+    seen = dict[str, str]()
+
+    def fake(argv: list[str], **more: Any) -> subprocess.CompletedProcess[str]:
+        seen.update(more["env"], project=argv[argv.index("--project") + 1])
+        return subprocess.CompletedProcess(argv, 0, "right\n$0.0312, 9 s in all\n")
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    monkeypatch.setenv("ZPKT_DATA_DIR", "/gone")
+    args = argparse.Namespace(rig={"ZPKT_DATA_DIR": "/mine"}, file=Path("f"), project="Song", only=None, quiet=5.0)
+    assert sizes.run("goals", "heard", args, frozenset({"knobs"}), 1.0, tmp_path / "none.json") == (0, 0.0312, [])
+    assert (seen["ZPKT_DATA_DIR"], seen["ZPKT_DAW_CHAT_TELLS"], seen["project"]) == (
+        "/mine",
+        "here,knobs,sounds",
+        "Song",
+    )
 
 
 def told(*verdicts: str) -> list[dict[str, Any]]:

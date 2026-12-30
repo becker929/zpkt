@@ -95,7 +95,7 @@ def run(what: str, size: str, args: argparse.Namespace, base: frozenset[str], mo
             "--most", f"{min(most, ONE_RUN):.2f}", "--minutes", "12", "--quiet", f"{args.quiet:g}"]  # fmt: skip
     argv += ["--project", args.project] if args.project else []
     argv += ["--only", args.only] if args.only else []
-    env = {**os.environ, "ZPKT_DAW_CHAT_TELLS": tells(size, base)}
+    env = {**args.rig, "ZPKT_DAW_CHAT_TELLS": tells(size, base)}
     done = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, check=False)
     print(f"\n===== {size}: {what}\n{done.stdout.strip()}", flush=True)
     spent = SPENT.findall(done.stdout)
@@ -151,6 +151,7 @@ def main() -> int:
     )
     p.add_argument("--out", type=Path, default=Path("/tmp/zpkt-tests"))
     args = p.parse_args()
+    args.rig = dict(os.environ)  # `measured` works in a data folder of its own, where nobody's songs are listed
     base, began, spent = config.rig().daw_chat_tells, time.time(), 0.0
     try:
         sizes = measured(args, base)
