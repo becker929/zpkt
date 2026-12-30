@@ -108,21 +108,30 @@ pub fn count(word: &str) -> Option<i64> {
 
 /// How many versions the message asks for, to choose from, so that none of them is made: 3 where it gives no number, and 0 if it
 /// asks for none. The saved versions of the song are none of these.
-pub fn options(asked: &str) -> usize {
+/// `more`: up to twenty.
+pub fn options(asked: &str, more: bool) -> usize {
     let some = rx!(concat!(
         r"(?i)(?<!saved )(?<!old )(?<!my )(?<!the )(?<!which )(?<!what )\b(?:options|versions|alternatives|variations|variants|choices)\b",
         r"|\b(?:each|every|all)\b[^.;!?]*\b(?:as|on|in|with|for) (?:its|their|an?|separate) (?:own )?(?:options?|versions?|buttons?|keys?)\b",
         r"|\b(?:[2-8]|two|three|four|five|six|seven|eight) (?:\w+ )?(?:ways|ideas|takes)\b"
     ));
     let asks = rx!(r"(?i)\A\s*(?:what|which|how|why|when|where|who|is|are|does|do|did|open|save|delete)\b");
-    if !some.has(asked) || asks.has(asked) {
+    let above = rx!(
+        r"(?i)\b(9|1\d|20|nine|ten|eleven|twelve)\s+(?:\w+\s+){0,2}?(?:options|versions|alternatives|variations|variants|choices|ways|ideas|takes)\b"
+    );
+    if !(some.has(asked) || more && above.has(asked)) || asks.has(asked) {
         return 0;
     }
     let many = rx!(
         r"(?i)\b([2-8]|two|three|four|five|six|seven|eight)\s+(?:\w+\s+){0,2}?(?:options|versions|alternatives|variations|variants|choices|ways|ideas|takes)\b"
     );
-    let number = |m: Hit| count(m.at(1)).or_else(|| m.at(1).parse().ok()).unwrap_or(3) as usize;
-    many.find(asked).map_or(3, number)
+    let words =
+        |word: &str| ["nine", "ten", "eleven", "twelve"].iter().position(|own| *own == word).map(|n| n as i64 + 9);
+    let number = |m: Hit| {
+        let word = m.at(1).to_lowercase();
+        count(&word).or_else(|| words(&word)).or_else(|| word.parse().ok()).unwrap_or(3) as usize
+    };
+    many.find(asked).or_else(|| above.find(asked).filter(|_| more)).map_or(3, number)
 }
 
 fn with_sections<'a>(song: &'a Song, asked: &str) -> Message<'a> {

@@ -59,7 +59,7 @@ use crate::offline::{self, Server};
 use crate::openrouter::{self, CAREFUL, Door, Failed, Mind, QUICK};
 use crate::sound::{Sound, cut};
 use crate::words::{self, Meaning, Said, in_plain, rows, track_of, tried};
-use crate::{Wrong, beats, checks, ears, heard, hears, order, play, solo, tracks};
+use crate::{Wrong, beats, called, checks, ears, heard, hears, order, play, solo, tracks};
 
 /// Earlier messages that go along.
 const BEFORE: usize = 8;
@@ -71,8 +71,9 @@ const UNDOS: i64 = 20;
 pub const SESSION: &str = "ZPKT_CHAT_SESSION";
 /// Bars that a kind's versions play, where the edited tracks are heard for so long.
 const ROUND: i64 = 8;
-/// Of the versions, as many as a message may get.
-const NAMES: [&str; 8] = ["A", "B", "C", "D", "E", "F", "G", "H"];
+/// Versions that one message may ask for. Where they have names, it may be more.
+const MOST: usize = 8;
+const MOST_NAMED: usize = 12;
 /// Versions, where nothing says how many.
 const USUAL: usize = 3;
 /// The names of the song as it was, beside versions and beside a clear edit.
@@ -157,6 +158,10 @@ pub struct Turn {
     pub options: String,
     /// Since the message: "answer", "edits", "playing", "whole".
     pub seconds: Row,
+    /// The name of what was made, where it isn't one of several versions: those have their own ("called").
+    pub called: String,
+    /// The versions of this message get names (`crate::called`). It isn't told: who asked knows.
+    named: bool,
     /// What a newer zpkt wrote, too.
     more: Row,
 }
@@ -169,7 +174,8 @@ fn bars_in(row: &Row) -> Option<(i64, i64)> {
     row.get("bars").and_then(ears::pair)
 }
 
-const FIELDS: [&str; 38] = [
+const FIELDS: [&str; 39] = [
+    "called",
     "message",
     "id",
     "edits",
@@ -246,6 +252,9 @@ impl Turn {
             "looked": self.looked, "options": self.options, "seconds": self.seconds,
         });
         let Value::Object(mut row) = row else { unreachable!("it was written as one") };
+        if !self.called.is_empty() {
+            row.insert("called".into(), self.called.clone().into());
+        }
         row.extend(self.more.clone());
         row
     }
@@ -291,6 +300,8 @@ impl Turn {
             looked: texts(row, "looked"),
             options: said("options"),
             seconds: held(row, "seconds"),
+            called: said("called"),
+            named: !said("called").is_empty() || rows(row, "versions").iter().any(|own| py::yes(own, "called")),
             more: row.iter().filter(|(name, _)| !known(name)).map(|(k, v)| (k.clone(), v.clone())).collect(),
         }
     }
@@ -307,7 +318,7 @@ impl Turn {
 
     fn take_from(&mut self, version: &Row) {
         (self.edits, self.lines) = (rows(version, "edits"), texts(version, "lines"));
-        self.changed = texts(version, "changed");
+        (self.changed, self.called) = (texts(version, "changed"), py::said(version, "called"));
         (self.after, self.louder) = (py::said(version, "after"), version.get("louder").and_then(Value::as_f64));
         self.doubts = rows(version, "doubts");
     }
@@ -572,6 +583,8 @@ struct Read {
     wrong: Vec<Bad>,
     /// What the song said to questions that the model has to go on with.
     seen: String,
+    /// The model's name for it.
+    called: String,
 }
 
 /// What a message goes by while it is answered.
@@ -581,6 +594,17 @@ struct Asking<'a> {
     needs: &'a Needed,
     minds: &'a [&'static Mind],
     began: Instant,
+}
+
+/// How a message is taken.
+#[derive(Clone, Debug, Default)]
+pub struct How {
+    /// Versions to choose from. None: three for a vague message, and one for any other, which is made.
+    pub versions: Option<usize>,
+    /// What the person listens to (`words::listened`).
+    pub here: Value,
+    /// Each version gets a name.
+    pub named: bool,
 }
 
 /// The versions of a message with several meanings, the answer that is left, and what is told of the others.
@@ -626,10 +650,11 @@ fn minds_of(message: &str) -> (&str, Minds) {
 }
 
 /// How each version that this message gets should go about it. One is none: the message is just done.
-fn ways_for(message: &str, state: &Row, needs: &Needed, versions: Option<usize>) -> Vec<String> {
+fn ways_for(message: &str, state: &Row, needs: &Needed, versions: Option<usize>, named: bool) -> Vec<String> {
+    let most = if named { MOST_NAMED } else { MOST };
     let mut ways = needs.ways(message, state);
     if ways.is_empty() && versions.unwrap_or(0) == 0 {
-        let asked = checks::options(message).min(NAMES.len());
+        let asked = checks::options(message, named).min(most);
         ways = (1..=asked).map(|n| words::option(n, asked)).collect();
     }
     let vague = || checks::vague(&checks::song_of(state), message);
@@ -643,7 +668,7 @@ fn ways_for(message: &str, state: &Row, needs: &Needed, versions: Option<usize>)
         return vec![];
     }
     let ways = if ways.len() >= many { ways } else { words::WAYS.map(str::to_owned).to_vec() };
-    ways.into_iter().take(many.min(NAMES.len())).collect()
+    ways.into_iter().take(many.min(most)).collect()
 }
 
 /// A command that runs in a thread of its own, and what it said so far.
@@ -775,20 +800,21 @@ impl Chat {
     }
 
     /// The bodies of the requests that this message would send. It sends nothing, and works with the switch off.
-    pub fn shown(&self, message: &str, versions: Option<usize>) -> Result<Vec<Value>, Wrong> {
+    pub fn shown(&self, message: &str, versions: Option<usize>, named: bool) -> Result<Vec<Value>, Wrong> {
         let (message, minds) = minds_of(message);
         let project = self.load()?;
         let state = self.state(&project);
         let needs = self.needed(message, &state);
         let minds = needs.minds(minds);
         let (song, mut each) = self.question(message, &project, &state, &needs);
-        let ways = ways_for(message, &state, &needs, versions);
+        let ways = ways_for(message, &state, &needs, versions, named);
         if !ways.is_empty() {
             each = ways_of(&each, &ways);
         } else if !is_quick(&minds) {
             each = vec![in_one(&each)];
         }
-        let body = |turns: &Vec<Said>| openrouter::body_of(minds[0], minds[0].hosts[0], words::RULES, &song, turns);
+        let body =
+            |turns: &Vec<Said>| openrouter::body_of(minds[0], minds[0].hosts[0], words::rules(named), &song, turns);
         Ok(each.iter().map(body).collect())
     }
 
@@ -796,16 +822,10 @@ impl Chat {
 
     /// Asks for the edits, makes them, and has the changed bars rendered. It comes back when the song is whole.
     ///
-    /// `here`: what the person listens to (`words::listened`). An edit that is heard there is played there, so nobody is taken to
-    /// another place of the song. It stays on this machine.
-    /// `versions`: how many to choose from. None: three for a vague message, and one for any other, which is made.
-    pub fn say(
-        self: &Arc<Chat>,
-        message: &str,
-        tell: Tell,
-        versions: Option<usize>,
-        here: &Value,
-    ) -> Result<Turn, Wrong> {
+    /// An edit that is heard where the person listens is played there (`How::here`), so nobody is taken to another place of the song.
+    /// That stays on this machine.
+    pub fn say(self: &Arc<Chat>, message: &str, tell: Tell, how: &How) -> Result<Turn, Wrong> {
+        let (versions, here) = (how.versions, &how.here);
         let began = Instant::now();
         let _one = locked(&self.one);
         let bars = if py::truthy(here) { words::listened(here, last_bar(&self.load()?)) } else { None };
@@ -818,7 +838,8 @@ impl Chat {
         let (words, minds) = minds_of(&words);
         let turns = self.book.rows();
         let last = turns.iter().filter(|row| row.get("type").is_some_and(|t| t == "turn")).map(id_of).max();
-        let mut turn = Turn { message: words.to_owned(), id: 1 + last.unwrap_or(0), ..Turn::default() };
+        let mut turn =
+            Turn { message: words.to_owned(), id: 1 + last.unwrap_or(0), named: how.named, ..Turn::default() };
         let said = [("text".to_owned(), words.into()), ("seq".to_owned(), turn.id.into())];
         self.book.add("prompt", Row::from_iter(said))?;
         match self.done(&mut turn, minds, tell, versions, began) {
@@ -884,7 +905,7 @@ impl Chat {
         let state = self.state(&project);
         let needs = self.needed(&turn.message, &state);
         let minds = needs.minds(minds);
-        let ways = ways_for(&turn.message, &state, &needs, versions);
+        let ways = ways_for(&turn.message, &state, &needs, versions, turn.named);
         let asking = Asking { project: &project, state: &state, needs: &needs, minds: &minds, began };
         let (mut offered, mut edits) = (Vec::new(), Vec::new());
         let several = versions != Some(1);
@@ -1230,6 +1251,7 @@ impl Chat {
         let (made, alone) = left_alone(turn, made, project, state);
         let edits: Vec<Edit> = made.iter().map(|(_, edit)| edit.clone()).collect();
         turn.said = read.said.clone();
+        turn.called.clone_from(&read.called); // `make` keeps it where something is made
         turn.doubts = self.doubts((&turn.message, false), &made, project, state);
         far.extend(left_out(&turn.message, &edits, &turn.said, &read.wrong, state));
         turn.left_out = far;
@@ -1280,7 +1302,10 @@ impl Chat {
                 best = texts;
             }
             let doubts = self.doubts((&turn.message, true), &made, project, state);
-            let mut row = version(NAMES[out.len()], &edits, asking, &doubts)?;
+            let mut row = version(out.len(), &edits, asking, &doubts)?;
+            if turn.named {
+                called::give(&mut row, &read.called, &out);
+            }
             let says = if says.is_empty() { self::texts(&row, "changed").join("; ") } else { says.clone() };
             row.insert("says".into(), says.into());
             out.push(row);
@@ -1395,7 +1420,7 @@ impl Chat {
         each: &[Vec<Said>],
     ) -> Result<Vec<String>, Stop> {
         let (mut texts, mut failed) = (Vec::new(), Vec::new());
-        for got in self.door()?.ask_all(minds, words::RULES, song, each) {
+        for got in self.door()?.ask_all(minds, words::rules(turn.named), song, each) {
             let got = match got {
                 Ok(got) => got,
                 Err(why) => {
@@ -1462,12 +1487,14 @@ impl Chat {
     fn read(self: &Arc<Chat>, texts: &[String], project: &Project, needs: &Needed, mut lines: Vec<String>) -> Read {
         let (mut out, mut said, mut seen) = (Read::default(), Vec::new(), Vec::new());
         let (mut song, mut now) = (self.state(project), project.clone());
-        for text in &words::readings(texts)[0].1 {
+        let first = &words::readings(texts)[0].1;
+        out.called = words::name_in(first);
+        for text in first {
             let (found, own, broken) = words::read(text);
             said.extend(Some(own).filter(|own| !own.is_empty()));
             let unread = |edit| Bad { edit, why: "this could not be read".into(), ..Bad::default() };
             out.wrong.extend(broken.into_iter().map(unread));
-            for raw in found {
+            for raw in found.into_iter().filter(|raw| !words::is_name(raw)) {
                 let kind = needs.takes(&raw);
                 let looks = |kind: &&dyn Kind| raw["do"].as_str().is_some_and(|does| kind.looks().contains(&does));
                 let some = match kind {
@@ -1564,7 +1591,11 @@ impl Chat {
         let mut out = Vec::new();
         for n in 0..if many < 2 { 0 } else { many } {
             let its: Vec<Edit> = some.iter().filter_map(|ways| ways.get(n).or(ways.last()).cloned()).collect();
-            out.extend(version(NAMES[out.len()], &its, asking, &turn.doubts).ok());
+            let Ok(mut row) = version(out.len(), &its, asking, &turn.doubts) else { continue };
+            if turn.named {
+                called::give(&mut row, "", &out); // zpkt found them, so it names them
+            }
+            out.push(row);
         }
         if !out.is_empty() {
             turn.doubts.clear();
@@ -1603,7 +1634,11 @@ impl Chat {
             }
             if !py::equal(&after.data["tracks"], &project.data["tracks"]) {
                 let doubts = self.doubts((&turn.message, true), &read.made, project, state);
-                out.push(version(NAMES[out.len()], &edits, asking, &doubts)?);
+                let mut row = version(out.len(), &edits, asking, &doubts)?;
+                if turn.named {
+                    called::give(&mut row, &read.called, &out);
+                }
+                out.push(row);
             }
         }
         if !out.is_empty() {
@@ -1660,7 +1695,7 @@ impl Chat {
         let mut sounds: Vec<Sound> = old.clone().into_iter().collect();
         let (mut n, mut meanings) = (0, false);
         while n < turn.versions.len() {
-            turn.versions[n].insert("name".into(), NAMES[n].into()); // one before it may be gone
+            turn.versions[n].insert("name".into(), called::key(n).into()); // one before it may be gone
             meanings = turn.versions[n].contains_key("says");
             let lines = texts(&turn.versions[n], "lines");
             let (made, without) = self.variant(&lines, beat, &turn.message, (begin, end, project.tempo()));
@@ -1674,7 +1709,7 @@ impl Chat {
             match made {
                 Err(why) => no_sound = why,
                 Ok(new) => {
-                    let file = self.write(turn.id, NAMES[n], new)?;
+                    let file = self.write(turn.id, &called::key(n), new)?;
                     let new = cut(&file, 0.0, None, project.tempo())
                         .ok_or_else(|| Wrong::new("a sound that was just written can't be read"))?;
                     let like = |one: &Sound| !ears::compared(Some(&one.sides), Some(&new.sides)).is_empty();
@@ -1875,6 +1910,9 @@ impl Chat {
         let whole = turn.changed.join("; ");
         turn.shorten("changed", words::in_words(edits, &now, &then, true).join("; "), &whole);
         turn.kept = version.map_or_else(|| "after".into(), |version| py::said(version, "name"));
+        if version.is_none() && turn.named {
+            turn.called = called::of(&turn.called, &turn.changed);
+        }
         turn.no_sound.clear();
         let hush = ears::unheard(edits, &now, &then);
         let (silent, line) = hushed(turn, &hush);
@@ -2337,11 +2375,12 @@ fn undone(message: &str, edits: &[Edit], state: &Row) -> Vec<Bad> {
     parts.into_iter().map(|edit| Bad { edit, why: why.into(), never: false, silent: true }).collect()
 }
 
-fn version(name: &str, edits: &[Edit], asking: &Asking, doubts: &[Row]) -> Result<Row, Wrong> {
+/// The version with this number.
+fn version(n: usize, edits: &[Edit], asking: &Asking, doubts: &[Row]) -> Result<Row, Wrong> {
     let (after, lines) = tried(asking.project, edits)?;
     let changed = words::in_words(edits, asking.state, &words::state(&after), true);
     let row = json!({
-        "name": name, "edits": edits, "lines": lines, "changed": changed, "doubts": doubts, "after": "", "louder": null,
+        "name": called::key(n), "edits": edits, "lines": lines, "changed": changed, "doubts": doubts, "after": "", "louder": null,
         "no_sound": "",
     });
     Ok(row.as_object().cloned().unwrap_or_default())

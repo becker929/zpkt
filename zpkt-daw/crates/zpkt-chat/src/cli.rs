@@ -13,7 +13,7 @@ use zpkt_project::{commands, versions};
 use zpkt_words::{Row, py, rx};
 
 use crate::Wrong;
-use crate::chat::{Chat, OLD, Turn, named};
+use crate::chat::{Chat, How, OLD, Turn, named};
 use crate::words::rows;
 
 const HELP: &str = "  say what to change, as in: hats down 2 dB in bars 17 to 32
@@ -166,7 +166,8 @@ impl Talk {
     fn say(&self, message: &str) -> Result<Turn, Wrong> {
         self.player.stop();
         let (words, versions) = wanted(message);
-        let turn = self.chat.say(words, &|what, turn| self.tell(what, turn), versions, &Value::Null)?;
+        let how = How { versions, ..How::default() };
+        let turn = self.chat.say(words, &|what, turn| self.tell(what, turn), &how)?;
         self.told(&turn);
         Ok(turn)
     }
@@ -296,7 +297,7 @@ impl Talk {
 /// What would leave, as a person can read it.
 fn show(chat: &Arc<Chat>, message: &str) -> Result<(), Wrong> {
     let (words, versions) = wanted(message);
-    let bodies = chat.shown(words, versions)?;
+    let bodies = chat.shown(words, versions, false)?;
     let runs = py::text_of(&bodies[0]["model"]);
     say(&format!("This would go to OpenRouter, and from there to who runs {runs}. Nothing was sent."));
     for (n, body) in bodies.iter().enumerate() {
@@ -356,7 +357,7 @@ fn ran(rig: &Rig, args: &Args) -> Result<i32, Wrong> {
     }
     if args.yes("as_json") {
         let (words, versions) = wanted(&words);
-        let turn = chat.say(words, &|_, _| {}, versions, &Value::Null)?;
+        let turn = chat.say(words, &|_, _| {}, &How { versions, ..How::default() })?;
         say(&serde_json::to_string_pretty(&turn.row()).unwrap_or_default());
         return Ok(code(&turn));
     }

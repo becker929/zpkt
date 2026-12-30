@@ -23,7 +23,7 @@ use zpkt_words::words::BAR;
 use zpkt_words::{Project, Row, planlog, project, py, rx, say};
 
 use crate::ears::{self, pair, pairs};
-use crate::{Wrong, checks, hears, kinds};
+use crate::{Wrong, called, checks, hears, kinds};
 
 /// A fader that is all the way down, where levels are compared.
 const SILENT: f64 = -200.0;
@@ -42,6 +42,11 @@ const LONGEST: usize = 80;
 pub const MOST_LISTENED: i64 = 8;
 
 pub const RULES: &str = include_str!("rules.txt");
+/// What `RULES` goes on with where the versions get names (`crate::called`).
+const NAMING: &str = "\n
+Give what you make a name. Write it on a line of its own before the edits: {\"do\":\"name\",\"says\":\"Tighter low end\"}. It has 1 to 4
+words and 28 letters or fewer, and tells what the person hears, not which knob moves. When you send several meanings, each has its own name,
+right after its line {\"do\":\"reading\"}, and no two are alike. An answer without edits has none.";
 /// How the versions of a vague message differ: each goes about it in another way.
 pub const WAYS: [&str; 3] = [
     "with levels, the plainest way to get what the person wants",
@@ -50,11 +55,17 @@ pub const WAYS: [&str; 3] = [
 ];
 const KINDS: [&str; 13] =
     ["level", "pan", "send", "send_off", "eq", "mute", "unmute", "cut", "fade", "fade_in", "fade_out", "copy", "move"];
-const NAMES: [&str; 15] = [
+const FIELDS: [&str; 15] = [
     "do", "track", "tracks", "return", "by", "to", "from", "side", "far", "far_by", "hz", "db", "band", "goal", "bars",
 ];
 
 // ---- the song ---------------------------------------------------------------------------------------------------------
+
+/// The rules, with the one on names where `named`.
+pub fn rules(named: bool) -> &'static str {
+    static BOTH: LazyLock<String> = LazyLock::new(|| format!("{RULES}{NAMING}"));
+    if named { &BOTH } else { RULES }
+}
 
 /// How each version goes about it that a message asks for by itself ("three options").
 pub fn option(n: usize, many: usize) -> String {
@@ -357,7 +368,9 @@ fn came_of(row: &Row, tells: &[String]) -> String {
         let each = versions.iter().map(|v| {
             let says = Some(py::said(v, "says")).filter(|says| !says.is_empty());
             let says = says.map_or_else(String::new, |says| format!(" ({says})"));
-            format!("Version {}{says}:\n{}", py::said(v, "name"), written(&rows(v, "edits")))
+            let called = Some(py::said(v, "called")).filter(|called| !called.is_empty());
+            let called = called.map_or_else(String::new, |called| format!(", \"{called}\""));
+            format!("Version {}{called}{says}:\n{}", py::said(v, "name"), written(&rows(v, "edits")))
         });
         let made = match kept.as_str() {
             "" | "now" => "None of them is made.".to_owned(),
@@ -502,6 +515,22 @@ pub fn readings(texts: &[String]) -> Vec<Meaning> {
     some.iter().map(with).collect()
 }
 
+/// The model's name for what an answer makes, "" without one. Where it gives several, the last one stands closest to the edits.
+/// An answer in parts is named after the first.
+pub fn name_in(texts: &[String]) -> String {
+    let of = |text: &String| {
+        let own = read(text).0.into_iter().rfind(is_name)?;
+        Some(called::tidy(&py::said(&own, "says"))).filter(|name| !name.is_empty())
+    };
+    let mut all = texts.iter().filter_map(of);
+    let Some(first) = all.next() else { return String::new() };
+    if all.next().is_some() { called::tidy(&format!("{first} and more")) } else { first }
+}
+
+pub fn is_name(raw: &Edit) -> bool {
+    raw.get("do").is_some_and(|does| does == "name")
+}
+
 fn apart(text: &str) -> Vec<(String, String)> {
     let mut marks: Vec<(usize, usize, String, String)> = Vec::new();
     for found in rx!(r#"\{\s*"do"\s*:\s*"reading""#).all(text) {
@@ -527,8 +556,8 @@ fn apart(text: &str) -> Vec<(String, String)> {
 fn mended(raw: &Edit) -> Edit {
     let mut out = Edit::new();
     for (key, value) in raw {
-        let known = NAMES.contains(&key.as_str());
-        let close = NAMES.iter().filter(|name| key.starts_with(**name)).max_by_key(|name| name.len());
+        let known = FIELDS.contains(&key.as_str());
+        let close = FIELDS.iter().filter(|name| key.starts_with(**name)).max_by_key(|name| name.len());
         let close = close.filter(|close| !known && !raw.contains_key(**close));
         out.insert(close.map_or_else(|| key.clone(), |close| (*close).to_owned()), value.clone());
     }

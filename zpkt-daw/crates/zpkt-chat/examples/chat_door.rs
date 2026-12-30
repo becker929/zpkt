@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use zpkt_base::project::text;
 use zpkt_base::rig::Rig;
 use zpkt_chat::beats::Beats;
-use zpkt_chat::chat::{Chat, Turn};
+use zpkt_chat::chat::{Chat, How, Turn};
 use zpkt_chat::ears::Gone;
 use zpkt_chat::kinds::{Kind, Needed};
 use zpkt_chat::sound::{cut, loud_bars};
@@ -143,7 +143,7 @@ fn answer(asked: &Value) -> Result<Value, Wrong> {
                 given,
                 meant.unwrap_or_else(|why| format!("NO {}", why.why)),
                 tracks::now_called(said, &state),
-                checks::options(said),
+                checks::options(said, false),
                 checks::of_all(said),
                 checks::all_on(said, &project(), &edits),
                 checks::all_off(said, &state, &state, &edits),
@@ -187,7 +187,11 @@ fn answer(asked: &Value) -> Result<Value, Wrong> {
             let tell = |what: &str, _: &Turn| news.borrow_mut().push(what.to_owned());
             let turn = match asked["keep"].as_str() {
                 Some(name) => chat.keep(asked["id"].as_i64().unwrap_or(0), name, &tell)?,
-                None => chat.say(said, &tell, asked["versions"].as_u64().map(|n| n as usize), &asked["here"])?,
+                None => {
+                    let versions = asked["versions"].as_u64().map(|n| n as usize);
+                    let how = How { versions, here: asked["here"].clone(), named: asked["named"] == true };
+                    chat.say(said, &tell, &how)?
+                }
             };
             let news: Vec<String> = news.into_inner();
             json!([turn.row(), news])

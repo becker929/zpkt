@@ -68,7 +68,17 @@ header .mid{display:flex;align-items:center;gap:10px;padding:4px 12px}
 .far button.waits{background:repeating-linear-gradient(90deg,transparent 0 6px,var(--hair) 6px 8px);animation:slide 1s linear infinite}
 @keyframes slide{to{background-position:16px 0}}
 .keys{display:flex;gap:8px}
-.keys:has(.key:nth-child(6)){display:grid;grid-template-columns:repeat(4,1fr)}.keys:has(.key:nth-child(6)) .key{min-height:52px}
+.keys:not(.solo,.list) .key{font-size:16px;line-height:1.2;overflow-wrap:anywhere;padding:4px 18px}
+/* three or more: a list, a line for each. The song as it was stays at its top, so either one is a tap away. A long list ends in half
+   a line, which shows that there is more */
+.keys.list{position:relative;display:block;max-height:247px;overflow-y:auto;overscroll-behavior:contain;border:1.5px solid var(--line);border-radius:10px;background:var(--panel)}
+.list .key{display:flex;align-items:center;gap:8px;width:100%;min-height:45px;border:0;border-top:1px solid var(--hair);border-radius:0;padding:4px 12px;text-align:left;font-size:16px;line-height:1.2}
+.list .key:first-child{position:sticky;top:0;z-index:1;border-top:0;border-bottom:1px solid var(--line)}
+.list .key:first-child+.key{border-top:0}
+.list .key span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list .key i{position:static;flex:none}
+.list .key:focus-visible{outline-offset:-3px}
+.list .key:active:not(:disabled){transform:none}
 .keys.solo:has(.key:first-child){display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));max-height:44dvh;overflow-y:auto;overscroll-behavior:contain}
 .keys.solo .key{min-height:52px;font-size:14px;line-height:1.15;overflow-wrap:anywhere}
 .key{flex:1 1 0;min-height:64px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);font-size:18px;font-weight:700;position:relative;padding:4px}
@@ -108,8 +118,8 @@ footer{flex:none;border-top:1px solid var(--line);background:var(--bg);padding:8
 #hint{display:none;color:var(--mute);font-size:13px;text-align:center;margin:6px 0 0}
 @media (hover:hover) and (min-width:700px){#hint{display:block}}
 /* the phone's keyboard is up: what is left goes to the versions */
-@media (max-height:480px){.wave{height:36px}.far{display:none}#list{padding-block:6px}}
-.short .wave{height:36px}.short .far{display:none}
+@media (max-height:480px){.keys.list{max-height:158px}.wave{height:36px}.far{display:none}#list{padding-block:6px}}
+.short .keys.list{max-height:158px}.short .wave{height:36px}.short .far{display:none}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 /* the saved versions of the song, in a sheet of their own */

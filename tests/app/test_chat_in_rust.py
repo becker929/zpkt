@@ -3,8 +3,11 @@ page run on the Rust server, on a phone too. No Python runs beside it: `ZPKT_PYT
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -20,7 +23,7 @@ import pytest
 from tests.app import test_chat_page as of_python
 from tests.app.test_daw_examples_page import PHONES, raw
 from tests.daw.chat_ported import newer
-from tests.daw.chat_song import KEY, OpenRouter, a_song
+from tests.daw.chat_song import KEY, OpenRouter, Says, a_song
 from zpkt.ableton_live import config
 from zpkt.daw import runs
 
@@ -50,6 +53,13 @@ class Pages:
 
 @pytest.fixture
 def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    with served(tmp_path, monkeypatch, of_python.answer) as one:
+        yield one
+
+
+@contextlib.contextmanager
+def served(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, says: Says, **more: str) -> Iterator[Any]:
+    """The page, and a model that says this. `more`: of the environment."""
     for name, value in {"CONFIG_DIR": tmp_path / "config", "RIG_CONFIG": tmp_path / "rig.toml", "DAW_KEEP": "off",
                         "DAW_CHAT_KEY": tmp_path / "key.txt", "DAW_CHAT": "true",
                         "PAGE_SECRET_FILE": tmp_path / "page-secret"}.items():  # fmt: skip
@@ -57,8 +67,8 @@ def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     (tmp_path / "key.txt").write_text(KEY)
     config.rig.cache_clear()
     a_song(tmp_path)
-    model = OpenRouter(of_python.answer)
-    pages = Pages({"ZPKT_CHAT_STAND_IN": str(model.server.server_address[1])})
+    model = OpenRouter(says)
+    pages = Pages({"ZPKT_CHAT_STAND_IN": str(model.server.server_address[1]), **more})
     find = SimpleNamespace(find=lambda _mark: tmp_path)
     app = SimpleNamespace(url=pages.url, page=SimpleNamespace(sounds=find), model=model)
     save = lambda song, name: of_python.ask(app, "/save", {"song": song, "name": name})  # noqa: E731
@@ -205,6 +215,76 @@ def test_a_question_about_the_sound_is_answered_here(app: Any) -> None:
     job = of_python.ask(app, "/say", {"song": of_python.SONG, "text": "how loud is the pad in bars 3 to 6?"})["job"]
     take = of_python.follow(app, job)[-1]["take"]
     assert "LUFS in bars 3 to 6" in take["said"] and not take["failed"] and not take["by"] and not app.model.asked
+
+
+NAMES = ["Tighter low end", "tighter low end.", "A kick with far more weight and less boom in every bar", "", "🥁 Boom"]
+
+
+def named(body: dict[str, Any]) -> str:
+    """Each version with a name, some of them odd ones."""
+    text = body["messages"][-1]["content"]
+    if "ways" not in text:
+        rows = [{"do": "name", "says": "Softer hats"}, {"do": "level", "track": "Hats", "by": -6, "bars": [17, 20]}]
+        return "\n".join(json.dumps(row) for row in rows)
+    way = re.search(r"make only option (\d+) of", text)
+    n = int(way[1]) if way else 0
+    name = [{"do": "name", "says": NAMES[n % len(NAMES)]}] if NAMES[n % len(NAMES)] else []
+    return "\n".join(json.dumps(row) for row in [*name, {"do": "level", "track": "Kick", "by": -n / 2}])
+
+
+def said(app: Any, text: str) -> dict[str, Any]:
+    job = of_python.ask(app, "/say", {"song": of_python.SONG, "text": text})["job"]
+    take: dict[str, Any] = of_python.follow(app, job)[-1]["take"]
+    return take
+
+
+def test_versions_have_the_names_that_the_model_gives(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with served(tmp_path, monkeypatch, named) as app:
+        of_python.ask(app, "/open", {"song": of_python.SONG})
+        take = said(app, "hats 6 dB down in bars 17 to 20")
+        assert [key["name"] for key in take["keys"]] == ["Before", "Softer hats"] and not take["left_out"]
+        assert "Give what you make a name" in app.model.asked[0]["messages"][0]["content"][0]["text"]
+
+        take = said(app, "twelve ways to change the kick in bars 1 to 8")
+        names = [key["name"] for key in take["keys"]]
+        assert [key["key"] for key in take["keys"]] == ["now", *"ABCDEFGHIJKL"] and len(set(names)) == 13
+        assert {"Tighter low end", "Tighter low end 2", "🥁 Boom"} <= set(names) and max(map(len, names)) <= 28
+        assert any(name.startswith("Kick") for name in names)  # zpkt names what the model didn't
+        kept = of_python.ask(app, "/keep", {"song": of_python.SONG, "id": take["id"], "name": "L", "heard": []})
+        kept = of_python.follow(app, kept["job"])[-1]["take"]
+        assert kept["used"] == "L" and [key["name"] for key in kept["keys"]] == names
+        assert [key["name"] for key in of_python.ask(app, "/open", {"song": of_python.SONG})["takes"][-1]["keys"]] == names  # fmt: skip
+
+        said(app, "like tighter low end, but less")
+        told = str(app.model.asked[-1]["messages"])
+        assert 'Version A, \\"' in told or 'Version A, "' in told  # the model knows which one that is
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("viewport", PHONES, ids=lambda v: str(v["width"]))
+def test_many_versions_with_long_names_can_be_read_on_a_phone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, browser: Any, viewport: Any
+) -> None:
+    with served(tmp_path, monkeypatch, named) as app:
+        pg = browser.new_context(viewport=viewport).new_page()
+        pg.goto(app.url + of_python.PAGE)
+        pg.locator(".play:enabled").wait_for()
+        box = pg.get_by_label("What should change?")
+        box.fill("twelve ways to change the kick in bars 1 to 8")
+        box.press("Enter")
+        pg.locator(".list .key[data-key=L]:enabled").wait_for(timeout=60_000)
+        rows = pg.locator(".list .key")
+        assert rows.count() == 13 and pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        cut = "all => all.filter(b => b.offsetHeight < 44 || b.firstChild.scrollWidth > b.firstChild.clientWidth).map(b => b.textContent)"  # fmt: skip
+        assert rows.evaluate_all(cut) == []  # each name is there to its last letter
+        seen = "key => { const r = document.querySelector(`.list [data-key=${key}]`).getBoundingClientRect(), l = document.querySelector('.list').getBoundingClientRect(); return r.top >= l.top - 1 && r.bottom <= l.bottom + 1; }"  # fmt: skip
+        assert pg.evaluate(seen, "now") and not pg.evaluate(seen, "L")
+        for _ in range(12):  # the arrows go through all of them, and the list goes along
+            pg.keyboard.press("ArrowRight")
+        pg.wait_for_function("Player.on === 'now'")
+        pg.keyboard.press("ArrowLeft")
+        pg.wait_for_function("Player.on === 'L'")
+        assert pg.evaluate(seen, "L") and pg.evaluate(seen, "now")  # the song as it was stays in sight
 
 
 REPORT = """<h2>In &amp; out</h2><table><tr><th>Project</th><th class=x>DAW</th><th>BPM</th><th>Last saved</th><th>Maturity</th>
