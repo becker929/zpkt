@@ -630,7 +630,11 @@ after another. "Mute the first two" then means the tracks with these numbers. Th
 reads the message. While a track plays alone, "mute this one" means that track.
 
 **It says who is heard** (`chat_heard.py`). "Which tracks are audible?" is answered with names and bars, and "which are muted?" too.
-Buses don't count, and a track into a muted bus isn't heard. No model is asked.
+Buses don't count, and a track into a muted bus isn't heard. No model is asked. A track with a gate is rendered alone for this:
+only its sound tells whether the gate is open in these bars.
+
+**A bare word means all of its kind** (`chat_checks.py`). "Mute vocals and kick" mutes each voice and each kick that is heard, and
+"mute fills" mutes each fill. "Mute the kick" may mean one of them, so the model decides that. "Mute Vocals" is a name.
 
 **It plays what you ask to hear** (`chat_play.py`). "Play from bar 9", "loop 1 to 8" and "play the drop" play these bars, with
 no model and no edit. On the page the open card plays them, with its versions. An edit that would change nothing isn't written.
@@ -699,6 +703,7 @@ when a message needs it. So a plain message is asked as ever, to the letter.
   - The model hears nothing new for it but which track lies in which group.
 - **More of the song** (`chat_sees.py`). These names in `daw_chat_tells` each let the model have one part. All are off at first.
   - `here`: the bars and the version you hear, what plays there, and what the last edit did there. So "this" has a meaning.
+    An edit is still for the whole song, unless you name bars or a part, or say "here".
   - `sounds`: what each track plays, measured on this machine: "kick on every beat". It finds a kick that isn't called one.
   - `names`: what clips and samples are called. A sample goes by its file's name, never by its path.
   - `all`: the knobs of every plug-in, and the notes.

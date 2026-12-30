@@ -16,7 +16,7 @@ import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
-from zpkt.daw import planlog, say_several
+from zpkt.daw import chat_ears, chat_heard, planlog, say_several
 from zpkt.daw.model import Project, ProjectError
 from zpkt.daw.say_several import WHOLE_SONG, Message, Song, Unclear
 
@@ -203,6 +203,78 @@ def all_off(text: str, state: Row, now: Row, edits: Sequence[Edit]) -> list[Edit
     if not (counted or in_full) or any(rows[name]["kind"] == "group" for name in stay if name in rows):
         return []
     return [{"do": "mute", "track": name} for name in sounds if name not in stay]
+
+
+MUTES = re.compile(  # "mute vocals and kick", and nothing else but a place
+    r"\W*(?i:(?:(?:please|now|ok(?:ay)?|just|can you|could you)\W+)*mute)\s+(?P<what>[a-z]+(?:(?:\s*,\s*and\s+|\s*(?:,|&|\+)\s*|\s+and\s+)[a-z]+)*"
+    r"|(?:all|the|my|all the|all my)\s+(?P<many>[a-z]+))(?:\s+(?:in|from|for|over)\s+bars?\s+\d+(?:\s*(?:-|\u2013|to)\s*\d+)?)?(?:\W+(?:please|now|too))*\W*"
+)  # fmt: skip
+
+
+def _of_a_kind(state: Row, word: str) -> list[str]:
+    """The tracks that a common word means: "vocals" is each voice, and "fills" each track with a fill in its name. [] if it is no such
+    word, or if it is one track's name: "mute bass" is about Bass, and not about Sub bass."""
+    many = word.endswith("s") and not word.endswith("ss")
+    if not many and any(t["name"].lower() == word for t in state["tracks"]):
+        return []
+    part, root = planlog.role(word), word.removesuffix("s") if many else word
+    rows = [t for t in state["tracks"] if t.get("plays") and not HELPER.search(t["name"])]
+    by_name = [t["name"] for t in rows if re.search(rf"\b{re.escape(root)}s?\b", t["name"], re.I)]
+    return [t["name"] for t in rows if t["name"] in by_name or (part and t["role"] == part)]
+
+
+def kinds_muted(text: str, state: Row) -> list[list[str]]:
+    """For "mute vocals and kick" the tracks of each kind, else []. A bare word means all of its kind. "Mute the kick" may be the one that is
+    heard, and "mute Vocals" is a track of that name: those are left to the model."""
+    if not (said := MUTES.fullmatch(text)):
+        return []
+    words = [said["many"]] if said["many"] else re.split(r"\s*,\s*and\s+|\s*[,&+]\s*|\s+and\s+", said["what"])
+    if said["many"] and not (re.search(r"[^s]s$", said["many"]) or said["what"].startswith("all")):
+        return []
+    found = [_of_a_kind(state, word) for word in words]
+    return found if all(found) else []
+
+
+def all_of_them(text: str, state: Row, now: Row, edits: Sequence[Edit]) -> list[Edit]:
+    """A post hoc adapter for "mute vocals and kick", where a model left "Vocals leftover" on, and "mute fills", where it muted one of three. The
+    mutes that are still missing. `now`: the song with these edits."""
+    kinds = kinds_muted(text, state)
+    if not kinds or not edits or any(e["do"] != "mute" or e.get("bars") != edits[0].get("bars") for e in edits):
+        return []
+    bars = edits[0].get("bars")
+    rows = {t["name"]: t for t in now["tracks"]}
+    left = [name for name in dict.fromkeys(name for some in kinds for name in some)
+            if chat_ears.within(rows[name]["heard"], *(bars or (1, now["bars"])))]  # fmt: skip
+    return [{"do": "mute", "track": name, **({"bars": bars} if bars else {})} for name in left]
+
+
+ONLY_HERE = re.compile(r"\b(?:currently|at the moment|right now|where i am|this bit|while|when|during|until|before|after)\b", re.I)  # fmt: skip
+PLACED = frozenset(
+    ["level", "pan", "send", "send_off", "eq", "mute", "unmute"]
+)  # edits that are for the whole song without "bars"
+
+
+def not_only_here(song: Song, text: str, edits: Sequence[Edit], here: tuple[int, int] | None, before: Sequence[Row] = ()) -> list[Edit]:  # fmt: skip
+    """A post hoc adapter for a model that knows which bars the person hears. "Mute vocals and kick" became a mute of bars 1 to 5, since those
+    were playing. What is heard tells what a message is about, and not where its edits end. So where the message has no place, and
+    no earlier one gave these bars, an edit of the heard bars is one of the whole song. A small part of them stays: "the last hit"."""
+    message = _message(song, text)
+    if not here or message.spots or chat_heard.HERE.search(text) or ONLY_HERE.search(text) or vague(song, text):
+        return list(edits)
+    known = [tuple(e["bars"]) for row in before for e in row["edits"] if e.get("bars")]
+    known += [(int(a), int(b)) for row in before for a, b in SPAN.findall(row["message"])]
+
+    def as_heard(edit: Edit) -> bool:
+        bars = edit.get("bars")
+        if not bars or edit["do"] not in PLACED or tuple(bars) in known:
+            return False
+        alike = [e for e in edits if (e["do"], e["track"]) == (edit["do"], edit["track"])]
+        its = min(bars[1], here[1]) - max(bars[0], here[0]) + 1  # of the heard bars
+        same = abs(bars[0] - here[0]) <= 1 and 2 * its >= here[1] - here[0] + 1  # they begin together
+        around = bars[0] <= here[0] and here[1] <= bars[1]
+        return (same or around) and all(e.get("bars") in (bars, None) for e in alike)
+
+    return [{k: v for k, v in edit.items() if k != "bars"} if as_heard(edit) else edit for edit in edits]
 
 
 def left_alone(state: Row, text: str, edits: Sequence[Edit]) -> tuple[list[str], list[str]]:
