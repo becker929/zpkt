@@ -194,3 +194,38 @@ def test_a_long_walk_finds_an_undo_that_does_nothing(
     begin().talk.book.file.unlink()  # what was typed before is no part of the next walk
     monkeypatch.setattr(chat.Chat, "_take_out", lambda *_: None)
     assert walk(12)[0] and "undo gives another song" in capsys.readouterr().out
+
+
+def test_a_run_lets_go_of_what_it_made_and_stops_before_a_disk_is_full(
+    begin: Callable[[], sessions.Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    one = begin()
+    cache = one.talk.dir / "cache"
+    monkeypatch.setattr(sessions, "CACHE_GB", 0.0)
+    one.run(["render", str(one.talk.dir), "--rest"], lambda _line: None)
+    assert cache.is_dir() and not any(file.suffix == ".npy" for file in cache.iterdir())
+    one.needs = 1e9
+    with pytest.raises(sessions.Stopped, match="GB are free on the disk of"):
+        one.replay(HELD["sessions"][0]["steps"])
+
+
+def test_a_run_that_breaks_off_tells_what_it_cost_and_what_came_of_it(
+    begin: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    real, seen = judge.wrong, list[Any]()
+
+    def breaks(must: Any, after: judge.After) -> list[str]:
+        seen.append(must)
+        if len(seen) > 1:
+            chat.Spent().add(0.0123)  # that of the message that broke it
+            raise OSError(28, "No space left on device")
+        return real(must, after)
+
+    monkeypatch.setattr(judge, "wrong", breaks)
+    file, there = tmp_path / "out.json", tmp_path / "disk"
+    there.mkdir()
+    assert sessions.main(["replay", "--right", "--json", str(file), "--tmp", str(there)]) == 1
+    out = capsys.readouterr().out
+    assert "BROKEN OFF by an error" in out and "No space left on device" in out and "$0.0123" in out
+    kept = [step for row in json.loads(file.read_text()) for step in row["steps"] if step["verdict"] != "skipped"]
+    assert len(kept) == 1 and kept[0]["verdict"] == "right" and not list(there.iterdir())

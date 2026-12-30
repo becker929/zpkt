@@ -52,6 +52,7 @@ import shutil
 import sys
 import tempfile
 import time
+import traceback
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -60,7 +61,7 @@ from typing import Any
 import numpy as np
 from scripts import session_judge as judge
 
-from zpkt.daw import chat, edits, openrouter, runs
+from zpkt.daw import chat, edits, openrouter, places, renders, runs, tidy
 from zpkt.daw.model import MAIN_ID, PROJECT, VERSION, Project, ProjectError
 from zpkt.daw.words import BAR
 
@@ -76,6 +77,8 @@ LEFT_BEHIND = (
 )  # of a song's folder: gigabytes, and all of it is made again
 RATE = 44100
 MOST_GB = 2.0  # that a copy of a song may take
+CACHE_GB = 6.0  # that its cache may take. A whole song of 60 tracks takes two or three
+FREE_GB = 6.0  # on each disk that a run writes to. With less it stops
 
 
 # ---- a made-up song ----------------------------------------------------------------------------------------------------
@@ -186,7 +189,7 @@ def written(step: Row, listed: Sequence[str]) -> str:
 
 
 class Stopped(RuntimeError):
-    """The run ends here: the money is spent, or the person works on the song."""
+    """The run ends here: the money is spent, a disk has little room, or the person works on the song."""
 
 
 @dataclass
@@ -202,6 +205,9 @@ class Told:
     dollars: float = 0.0
     seconds: Row = field(default_factory=dict)
     judged_s: float = 0.0
+    versions: list[str] = field(
+        default_factory=list
+    )  # what each does, where it offered several. The first one was judged
 
 
 class Session:
@@ -215,6 +221,7 @@ class Session:
         self.here: Row | None = None  # what the person listens to
         self.listed = list[str]()  # the tracks of the list that the chat gave last
         self._sounds = dict[bytes, dict[tuple[str, ...], np.ndarray]]()  # of the last song: it is often asked for twice
+        self.needs = 0.0  # GB that have to be free. A made-up song needs next to nothing
         self._takes_here = "here" in inspect.signature(self.talk.say).parameters  # an older chat doesn't
 
     def end(self) -> None:
@@ -237,9 +244,16 @@ class Session:
     def held(self) -> bytes:
         return (self.talk.dir / PROJECT).read_bytes()
 
+    def run(self, argv: Sequence[str], hears: Callable[[str], object]) -> int:
+        """A command for the judge, which renders the whole song many times."""
+        code = self.talk.run(argv, hears)
+        make_room(self.load(), self.needs)
+        return code
+
     def say(self, words: str, here: Row | None = None) -> tuple[Row, judge.After]:
         """The card, and the song before and after."""
         self.may()
+        make_room(self.load(), self.needs)
         self.ready()
         was, listed, more = self.held, self.listed, {"here": here or self.here} if self._takes_here else {}
         bars = (more.get("here") or self.here or {}).get("bars") or ()
@@ -250,7 +264,7 @@ class Session:
         now = self.held
         if now not in self._sounds:
             self._sounds = {now: {}}
-        return turn, judge.After(turn, self.song(was), self.song(), self.talk.run, listed, bars, self._sounds[now])
+        return turn, judge.After(turn, self.song(was), self.song(), self.run, listed, bars, self._sounds[now])
 
     def listens(self, turn: Row) -> None:
         """The page plays the new card, so that is what the person hears now."""
@@ -322,7 +336,8 @@ class Session:
             began = time.perf_counter()
             why = judge.wrong(step.get("must", []), after)
             out.append(Told(its, step["say"], "wrong" if why else "right", why, judge.answer(turn), turn["model"], turn["dollars"],
-                            turn["seconds"], round(time.perf_counter() - began, 2)))  # fmt: skip
+                            turn["seconds"], round(time.perf_counter() - began, 2),
+                            [v.get("says") or "; ".join(v["changed"]) for v in turn["versions"]]))  # fmt: skip
             tell(out[-1])
             if why:
                 wrong.add(its)
@@ -382,7 +397,7 @@ def chats(session: Session, goal: Row, most: int = 8) -> tuple[bool, list[Row]]:
     """A second model chats until the goal is there. How it ended, and the messages."""
     begin, spent = session.song(session.held), session.talk.spent
     nothing = asdict(chat.Turn(""))
-    _there, sound = hears(goal, judge.After(nothing, begin, begin, session.talk.run))
+    _there, sound = hears(goal, judge.After(nothing, begin, begin, session.run))
     talked, out = [("user", f"WHAT YOU HEAR NOW: {sound}\nYour first message:")], list[Row]()
     want = f"YOUR GOAL: {goal['goal']}"
     for n in range(most):
@@ -408,6 +423,32 @@ def chats(session: Session, goal: Row, most: int = 8) -> tuple[bool, list[Row]]:
         what = f"\nYou now listen to bars {plays[0]} to {plays[1]} of the song." if plays else ""
         talked += [("assistant", words), ("user", f"THE CHAT: {judge.answer(turn) or '(nothing)'}{what}\nWHAT YOU HEAR NOW: {sound}\nYour next message:")]  # fmt: skip
     return False, out
+
+
+# ---- room on the disk --------------------------------------------------------------------------------------------------
+
+
+def make_room(project: Project, needs: float) -> None:
+    """Lets go of what a run made and nobody needs any more. Raises `Stopped` when a disk still has less than `needs` GB."""
+    tidy.trim_cache(project, CACHE_GB)
+    tidy.trim_fast()
+    renders.trim(project)
+    for folder in (project.dir, places.cache(project), Path(tempfile.gettempdir())):
+        there = next(one for one in (folder, *folder.parents) if one.is_dir())
+        if (free := shutil.disk_usage(there).free / 1e9) < needs:
+            raise Stopped(f"only {free:.1f} GB are free on the disk of {there}, and a run needs {needs:g}")
+
+
+@contextlib.contextmanager
+def quick_folder() -> Iterator[Path | None]:
+    """A folder for the copy's cache on the fast disk that the rig names, if there is room on it. So a run is as quick as the
+    person's own work."""
+    home = places.fast()
+    if home is None or not home.is_dir() or shutil.disk_usage(home).free / 1e9 < FREE_GB + 2 * CACHE_GB:
+        yield None
+        return
+    with tempfile.TemporaryDirectory(prefix=".zpkt-sessions-", dir=home.parent, ignore_cleanup_errors=True) as folder:
+        yield Path(folder)
 
 
 # ---- a person's song, in a copy ----------------------------------------------------------------------------------------
@@ -450,7 +491,9 @@ def copied(name: str, folder: Path, quiet: float, most: float) -> Iterator[tuple
 def a_song(args: argparse.Namespace, folder: Path, most: float) -> Iterator[tuple[Path, Callable[[], None]]]:
     """The song that these arguments mean: a copy of a person's, or the file's made-up one."""
     if args.project:
-        with copied(args.project, folder, args.quiet, most) as held:
+        with quick_folder() as quick, copied(args.project, folder, args.quiet, most) as held:
+            if quick is not None:
+                places.set_fast(quick, CACHE_GB)
             yield held
         return
     settings(folder, most)
@@ -458,9 +501,11 @@ def a_song(args: argparse.Namespace, folder: Path, most: float) -> Iterator[tupl
 
 
 @contextlib.contextmanager
-def a_folder() -> Iterator[Path]:
-    """A folder for the time of a run. The program that holds the plug-ins may still write into it while it ends."""
-    folder = Path(tempfile.mkdtemp(prefix="zpkt-sessions-"))
+def a_folder(args: argparse.Namespace) -> Iterator[Path]:
+    """A folder for the time of a run: the one that is named, or beside the person's song, on its disk. The program that holds the
+    plug-ins may still write into it while it ends."""
+    home = args.tmp or (runs.find(args.project).dir.parent if args.project else None)
+    folder = Path(tempfile.mkdtemp(prefix=".zpkt-sessions-" if home else "zpkt-sessions-", dir=home))
     try:
         yield folder
     finally:
@@ -477,13 +522,14 @@ def settings(folder: Path, most: float) -> None:
                    "ZPKT_DAW_CHAT_DOLLARS": f"{most:g}", "ZPKT_DAW_CHAT_OFFLINE": "",
                    "ZPKT_DAW_CHAT_PROGRAM": os.environ.get("ZPKT_PROGRAM", "")}  # fmt: skip
     config.rig.cache_clear()
+    places.set_renders(2)
 
 
 # ---- the command -------------------------------------------------------------------------------------------------------
 
 
-def report(rows: Sequence[tuple[str, list[Told]]], cut: int = 0) -> str:
-    """`cut`: sessions that a limit ended before their last message, which are not counted as whole."""
+def report(rows: Sequence[tuple[str, list[Told]]], spent: float, cut: int = 0) -> str:
+    """`spent`: all of it, also for a message that an error broke off. `cut`: sessions that a limit ended before their last message, which are not counted as whole."""
     every = [row for _name, some in rows for row in some if row.verdict != "skipped"]
     right = sum(row.verdict == "right" for row in every)
     whole = sum(all(row.verdict != "wrong" for row in some) for _name, some in rows)
@@ -494,7 +540,7 @@ def report(rows: Sequence[tuple[str, list[Told]]], cut: int = 0) -> str:
     out += ". 1 was cut short" if cut else ""
     left = sum(len(some) for _name, some in rows) - len(every)
     out += f". {left} left out: they were typed only because of a wrong answer" if left else ""
-    out += f"\n${sum(row.dollars for row in every):.4f}"
+    out += f"\n${spent:.4f}"
     return out + (f", heard after {first[len(first) // 2]:.1f} s (median), {first[-1]:.1f} s at most" if first else "")
 
 
@@ -502,6 +548,8 @@ def shown(row: Told) -> str:
     mark = {"right": "right  ", "wrong": "WRONG  ", "skipped": "left out"}[row.verdict]
     lines = [f"{mark} {row.id}: {row.say}"]
     lines += [f"          - {why}" for why in row.why]
+    if row.versions:
+        lines += [f"          offered {len(row.versions)} versions, the first is judged: {' | '.join(row.versions)}"]
     if row.said:
         lines += [f"          the chat: {' | '.join(row.said.splitlines())[: 300 if row.verdict == 'wrong' else 140]}"]
     return "\n".join(lines)
@@ -519,12 +567,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--minutes", type=float, default=15.0, help="after which it asks nothing more")
     p.add_argument("--times", type=int, default=1)
     p.add_argument("--quiet", type=float, default=5.0, help="minutes without a change by the person before it begins")
-    p.add_argument("--json", type=Path, help="write all of it into this file")
+    p.add_argument("--json", type=Path, help="write all of it into this file, after each message anew")
+    p.add_argument("--tmp", type=Path, help="where it works. Without it: beside the person's song")
     args = p.parse_args(argv)
     held = json.loads(args.file.read_text())
     some = [row for row in held["sessions" if args.what == "replay" else "goals"] if (args.only or "") in row["name"]]
     began = time.time()
-    with a_folder() as folder, contextlib.ExitStack() as last:
+    with a_folder(args) as folder, contextlib.ExitStack() as last:
         try:
             song, quiet = last.enter_context(a_song(args, folder, args.most))
         except Stopped as why:
@@ -539,19 +588,29 @@ def main(argv: Sequence[str] | None = None) -> int:
             if time.time() - began > args.minutes * 60:
                 raise Stopped(f"{args.minutes:g} minutes are up")
 
-        first, cut = (song / PROJECT).read_bytes(), 0
+        def keep() -> None:
+            if args.json:
+                told = [{"name": name, "steps": [asdict(one) for one in some]} for name, some in rows] or goals
+                args.json.write_text(json.dumps(told, ensure_ascii=False, indent=1))
+
+        def came(one: Told) -> None:
+            rows[-1][1].append(one)
+            print(shown(one), flush=True)
+            keep()
+
+        first, cut, code = (song / PROJECT).read_bytes(), 0, 0
         try:
             for row in some * args.times:
                 session = Session(lambda: Project.load(song), None if args.ask else Recorded(), may)
                 session.right, session.first = args.right, first
+                session.needs = FREE_GB if args.project else 0.0
                 session.talk._get_old()
                 session.talk._put_back(first)
                 session.talk.new()
                 print(f"\n# {row['name']}", flush=True)
                 if args.what == "replay":
-                    done = list[Told]()
-                    rows.append((row["name"], done))
-                    session.replay(row["steps"], lambda one, done=done: (done.append(one), print(shown(one), flush=True)))  # fmt: skip
+                    rows.append((row["name"], []))
+                    session.replay(row["steps"], came)
                     continue
                 for step in row.get("steps", []):
                     session._by_hand(step)
@@ -563,20 +622,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         except Stopped as why:
             print(f"\nStopped: {why}")
             cut = int(bool(rows))
+        except Exception:  # what it cost and what came of it so far is told all the same
+            print(f"\nBROKEN OFF by an error:\n{traceback.format_exc()}", flush=True)
+            cut, code = int(bool(rows)), 1
         finally:
             spent = chat.Spent().today()
             session.end()
         if args.what == "replay":
-            print(f"\n{report(rows, cut)}, {time.time() - began:.0f} s in all")
+            print(f"\n{report(rows, spent, cut)}, {time.time() - began:.0f} s in all")
         else:
             there = [row for row in goals if row["there"]]
             many = sorted(len(row["talked"]) for row in there)
             print(f"\n{len(there)} of {len(goals)} goals reached" + (f", in {', '.join(map(str, many))} messages" if many else ""))  # fmt: skip
             print(f"${spent:.4f}, {time.time() - began:.0f} s in all")
-        if args.json:
-            told = [{"name": name, "steps": [asdict(one) for one in some]} for name, some in rows] or goals
-            args.json.write_text(json.dumps(told, ensure_ascii=False, indent=1))
-    return 0
+        keep()
+    return code
 
 
 if __name__ == "__main__":

@@ -46,6 +46,7 @@ from zpkt.daw.words import BAR
 Row = dict[str, Any]
 Run = Callable[[Sequence[str], Callable[[str], object]], int]
 HEARD = 10 ** (-60 / 20)  # a difference with a peak below this is taken for none
+AT_ONCE = 8  # songs that one render makes: each takes its room on the disk until it is measured
 FADE_S = 0.05  # at the begin of a bar, where a mute that begins there still fades
 FILE = re.compile(r"Main \[(?P<what>.*)\]: (?P<file>/.+\.wav)")
 RANGE = re.compile(
@@ -131,7 +132,7 @@ def unkeyed(song: Project) -> list[str]:
 
 
 def without(after: After, groups: Sequence[Sequence[str]]) -> None:
-    """Renders Main as it is now without each of these groups of tracks, all of them in one run."""
+    """Renders Main as it is now without each of these groups of tracks, a few in one run."""
     import soundfile as sf
 
     variants, keys = dict[tuple[str, ...], str](), unkeyed(after.now)
@@ -140,19 +141,22 @@ def without(after: After, groups: Sequence[Sequence[str]]) -> None:
             raise Unmeasured("a track has ';' in its name")
         lines = chat_words.tried(after.now, [{"do": "mute", "track": name} for name in key])[1]
         variants[key] = "; ".join([*lines, *keys]) or "as is"
-    if not variants:
-        return
-    said, files = list[str](), dict[str, str]()
-    with tempfile.TemporaryDirectory(prefix="zpkt-judge-") as folder:  # nobody's render: it is measured and gone
-        after.run(["render", str(after.now.dir), "--rest", "--into", folder, *(f"--variant={one}" for one in sorted(set(variants.values())))], said.append)  # fmt: skip
-        for line in said:
-            if found := FILE.fullmatch(line):
-                files[found["what"]] = found["file"]
-        if set(files) != set(variants.values()):
-            raise Unmeasured("no sound to measure: " + (said[-1] if said else "the render said nothing")[:200])
-        for key, variant in variants.items():
-            after.heard[key] = sf.read(files[variant], dtype="float32", always_2d=True)[0]
+    every, sounds = sorted(set(variants.values())), dict[str, np.ndarray]()
+    for some in (every[n : n + AT_ONCE] for n in range(0, len(every), AT_ONCE)):
+        said = list[str]()
+        with nobodys(after) as folder:
+            after.run(["render", str(after.now.dir), "--rest", "--into", folder, *(f"--variant={one}" for one in some)], said.append)  # fmt: skip
+            files = {found["what"]: found["file"] for line in said if (found := FILE.fullmatch(line))}
+            if set(files) != set(some):
+                raise Unmeasured("no sound to measure: " + (said[-1] if said else "the render said nothing")[:200])
+            sounds |= {one: sf.read(files[one], dtype="float32", always_2d=True)[0] for one in some}
+    after.heard.update((key, sounds[variant]) for key, variant in variants.items())
     after.renders += len(variants)
+
+
+def nobodys(after: After) -> tempfile.TemporaryDirectory[str]:
+    """For a render that is measured and gone: beside the song, since the machine's own disk may have little room."""
+    return tempfile.TemporaryDirectory(prefix=".zpkt-judge-", dir=after.now.dir.parent)
 
 
 def rests(after: After, name: str, bars: tuple[int, int]) -> bool:
@@ -161,7 +165,7 @@ def rests(after: After, name: str, bars: tuple[int, int]) -> bool:
     import soundfile as sf
 
     said, found = list[str](), ""
-    with tempfile.TemporaryDirectory(prefix="zpkt-judge-") as folder:
+    with nobodys(after) as folder:
         after.run(["render", str(after.now.dir), "--rest", "--into", folder, f"--track={name}"], said.append)
         for line in said:
             if line.startswith((f"{name}: ", f"{name} [")) and line.endswith(".wav"):
