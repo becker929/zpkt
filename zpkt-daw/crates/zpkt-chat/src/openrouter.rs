@@ -740,8 +740,7 @@ mod tests {
         let mut s = StreamState::new();
         assert!(!s.apply_line(": keepalive").unwrap());
         assert!(s.apply_line("data: {\"choices\":[{\"delta\":{\"content\":\"hi \"}}]}").unwrap());
-        let done =
-            "data: {\"choices\":[{\"delta\":{\"content\":\"there\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.002}}";
+        let done = "data: {\"choices\":[{\"delta\":{\"content\":\"there\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.002}}";
         assert!(!s.apply_line(done).unwrap());
         assert!(!s.apply_line("data: [DONE]").unwrap());
         let heard = s.finish().unwrap();
