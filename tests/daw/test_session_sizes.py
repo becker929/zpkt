@@ -81,3 +81,25 @@ def test_the_table_counts_and_names_what_went_wrong() -> None:
     assert "| off | 2 of 4 | 0 of 2 | 1 of 2 | 2.5 s | 3.0 s | 0.070 |" in text
     assert "| heard | 2 of 2 | 1 of 1 | 1 of 1 | 2.5 s | 2.0 s | 0.100 |" in text
     assert "| 2: message 2 | 0 of 2 | 1 of 1 |" in text and "message 1 " not in text and "message 3" not in text
+
+
+@pytest.mark.parametrize("no_goals", [False, True])
+def test_a_replay_counts_without_its_goals(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], no_goals: bool
+) -> None:
+    """The second replay of the widest view was paid for on December 29, and its table left it out: no time was left for goals."""
+    ran = list[str]()
+
+    def run(what: str, size: str, *_more: Any) -> tuple[str, float, Any]:
+        ran.append(what)
+        steps = [{"id": "1", "say": "hats off", "verdict": "right", "seconds": {}}]
+        return ("a run ended with 1", 0.0, []) if what == "goals" else ("", 0.05, [{"name": "one", "steps": steps}])
+
+    monkeypatch.setattr(sizes, "measured", lambda *_a: {"off": (2694, 0.0)})
+    monkeypatch.setattr(sizes, "run", run)
+    argv = ["x", "--ask", "--times", "1", "--out", str(tmp_path), *(["--no-goals"] if no_goals else [])]
+    monkeypatch.setattr("sys.argv", argv)
+    assert sizes.main() == (0 if no_goals else 1)
+    assert (
+        "| off | 1 of 1 | 1 of 1 | 0 of 0 |" in capsys.readouterr().out and ran == ["replay", "goals"][: 2 - no_goals]
+    )

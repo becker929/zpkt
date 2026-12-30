@@ -6,7 +6,7 @@ Only tracks with clips count. A bus is no sound of its own, and a track into a m
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from typing import Any
 
 from zpkt.daw import chat_ears, chat_words
@@ -49,8 +49,8 @@ def wanted(message: str, song: Row, before: Sequence[Row] = ()) -> str:
     return "muted" if muted else "heard"
 
 
-def answer(what: str, song: Row, bars: tuple[int, int]) -> tuple[list[str], str]:
-    """The tracks, and the answer."""
+def answer(what: str, song: Row, bars: tuple[int, int], shut: Collection[str] = ()) -> tuple[list[str], str]:
+    """The tracks, and the answer. `shut`: they have clips there, but no sound comes through their gate."""
     first, last = bars
     rows = [t for t in song["tracks"] if t.get("plays")]
     where = "in the song" if bars == (1, song["bars"]) else f"in bar{'' if first == last else 's'} {first}{'' if first == last else f' to {last}'}"  # fmt: skip
@@ -63,14 +63,27 @@ def answer(what: str, song: Row, bars: tuple[int, int]) -> tuple[list[str], str]
             if some
             else f"Nothing with clips is silent {where}."
         )
-    some = [t for t in rows if chat_ears.within(t["heard"], first, last)]
+    some = [t for t in rows if chat_ears.within(t["heard"], first, last) and t["name"] not in shut]
     told = []
     for track in some:
         its = [(max(a, first), min(b, last)) for a, b in track["heard"] if a <= last and first <= b]
         told.append(track["name"] + ("" if its == [bars] else f" ({', '.join(f'{a} to {b}' if a < b else f'{a}' for a, b in its)})"))  # fmt: skip
-    return [
-        t["name"] for t in some
-    ], f"{_count(some)} heard {where}: {_told(told)}." if some else f"Nothing is heard {where}."
+    said = f"{_count(some)} heard {where}: {_told(told)}." if some else f"Nothing is heard {where}."
+    for name in shut:
+        said += f" {name} has clips there, but its gate lets nothing through."
+    return [t["name"] for t in some], said
+
+
+def also_asked(message: str, song: Row, bars: tuple[int, int]) -> str:
+    """What the song knows, for a message with such a question and something else: "What is audible? How many tracks have a kick?" A
+    model named the buses too. It is told only what stands in its list of tracks already."""
+    parts = [part for part in re.split(r"(?<=[?!.;])\s+", message.strip()) if part]
+    if len(parts) < 2 or not any(wanted(part, song) == "heard" for part in parts):
+        return ""
+    first, last = bars
+    names = chat_ears.at(song, first, last)
+    where = "in the song" if bars == (1, song["bars"]) else f"in bars {first} to {last}"
+    return f"\n(Heard {where}, without buses and groups, which are no tracks of their own: {', '.join(names) or 'nothing'}.)"
 
 
 def _bars_in(spans: Iterable[Sequence[int]], first: int, last: int) -> set[int]:
