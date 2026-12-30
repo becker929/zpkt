@@ -261,7 +261,11 @@ def _offers(want: Row, after: After) -> str:
     can = lambda some: look(chat_words.tried(after.before, whole(some, after.before))[0])  # noqa: E731
     first, also, may = can(want["first"]), [can(some) for some in want.get("also", [])], [can(some) for some in want.get("may", [])]  # fmt: skip
     its = [look(edits.apply(after.before, row["lines"])) for row in made]
-    out = [] if its[0] == first or its[0] in {"also": also, "may": [*also, *may]}.get(want.get("any_first", ""), []) else ["the likeliest one is not A"]
+    out = (
+        []
+        if its[0] == first or its[0] in {"also": also, "may": [*also, *may]}.get(want.get("any_first", ""), [])
+        else ["the likeliest one is not A"]
+    )
     out += ["one reading is missing"] if any(one not in its for one in [first, *also]) else []
     out += [f"{made[n]['name']} is no reading of it" for n, one in enumerate(its) if one not in [first, *also, *may]]
     return "; ".join(out)

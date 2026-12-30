@@ -38,8 +38,9 @@ The fields of a question:
 
 **Tracks have names of their own here**: {hats_b} is the track that was called "perc 2" on December 29, 2026. They are found in the song's
 version of that day, and followed by their number. So the questions survive when the tracks are renamed. `--names then` asks with
-the names of that day, which are confusing on purpose. `--names now` gives the same song the names that it has now. Comparing the two
-says what tidier names are worth.
+the names of that day, which are confusing on purpose. `--names now` asks with the clear names of the list "now" (HW003 since the
+version after them). A few questions make no sense with those, and have others under "now". Comparing the two says what tidier names
+are worth.
 """
 
 from __future__ import annotations
@@ -64,6 +65,7 @@ from zpkt.daw import chat, chat_sees, openrouter
 from zpkt.daw.model import PROJECT, Project, ProjectError
 
 Row = dict[str, Any]
+May = Callable[[float], object]
 FILE = Path(__file__).parent / "data" / "hard_questions.json"
 SONG = Path(__file__).parent / "data" / "hw003-dec29.json"  # the same song in tones, for runs without the real one
 TELLS = ("here", "sounds", "names", "looks")
@@ -133,15 +135,21 @@ def picked(held: Row, kinds: Sequence[str] = (), only: Sequence[str] = ()) -> li
     return [q for q in held["questions"] if (not kinds or q["kind"] in kinds) and (not only or q["id"] in only)]
 
 
+def as_named(q: Row, names: str) -> Row:
+    """The question with these names. Some ask for something else when the tracks have clear names."""
+    return {**q, **q.get("now", {})} if names == "now" else q
+
+
 # ---- what goes to the model, and what it looks up ----------------------------------------------------------------------
 
 
 class Kept:
     """A door that writes down all that goes through it."""
 
-    def __init__(self, door: Any, model: str = "", in_part: str = "") -> None:
-        """`in_part`: a long message is asked in parts, side by side. A recorded answer is to the part with these words."""
+    def __init__(self, door: Any, model: str = "", in_part: str = "", may: May = lambda _dollars: None) -> None:
+        """`may`: raises `Stopped` when there is no money left, with what this question took so far. `in_part`: a long message is asked in parts, side by side. A recorded answer is to the part with these words."""
         self.door, self.asked, self.tools, self.model, self.in_part = door, list[Row](), (), model, in_part
+        self.may = may
 
     def warm(self) -> None:
         self.door.warm()
@@ -150,6 +158,7 @@ class Kept:
         self.door.close()
 
     def ask_all(self, minds: Sequence[openrouter.Mind], rules: str, song: str, each: Sequence[Any]) -> list[Any]:
+        self.may(sum(row["dollars"] for row in self.asked))
         with thinking(self.model == "sonnet-long"):
             minds = (
                 [replace(mind, first_s=120.0, whole_s=LONG_S) for mind in minds]
@@ -184,7 +193,7 @@ def thinking(long: bool) -> Iterator[None]:
     real = openrouter.body_of
 
     def body_of(*what: Any) -> Row:
-        return {**real(*what), "reasoning": {"effort": "high"}, "max_tokens": 32_000}
+        return {**real(*what), "reasoning": {"effort": "high"}, "max_tokens": 24_000}
 
     openrouter.body_of = body_of if long else real
     try:
@@ -245,11 +254,11 @@ class Got:
 
 
 class Asker:
-    def __init__(self, held: Row, song: Path, door: Any, may: Callable[[], object], names: str = "then") -> None:
+    def __init__(self, held: Row, song: Path, door: Any, may: May, names: str = "then") -> None:
         self.held, self.song, self.may, self.which = held, song, may, names
-        self.session = sessions.Session(lambda: Project.load(song), door, may)
+        self.session = sessions.Session(lambda: Project.load(song), door, lambda: may(0.0))
         self.session.first = self.session.held
-        self._now = {t["id"]: t["name"] for t in Project.load(song).tracks}
+        self._now = {t["id"]: held["now"].get(t["name"], t["name"]) for t in Project.load(song).tracks}
         self._begins = dict[str, bytes]()
         self.names: Names | None = None
 
@@ -275,13 +284,6 @@ class Asker:
         self.names.read(self.session.song())
         return self.names
 
-    def other(self, q: Row) -> bool:
-        """Is a track that this question needs by its old name called something else now?"""
-        if not (needs := q.get("needs_names")):
-            return False
-        names = self.begin(q["start"]).names
-        return any(names[key] != self.held["tracks"][key] for key in needs)
-
     def _then(self, line: str) -> str:
         return NAMED.sub(lambda m: self.held["tracks"].get(m[2], m[0]), line)
 
@@ -294,6 +296,7 @@ class Asker:
         self.names.read(self.session.song())
 
     def ask(self, q: Row, wording: int, model: str = "recorded", bad: bool = False, judged: bool = True) -> Got:
+        q = as_named(q, self.which)
         names, session = self.begin(q["start"]), self.session
         if "rename" in q:
             self._called({names.ids[key]: name for key, name in q["rename"].items()})
@@ -305,7 +308,7 @@ class Asker:
         first, last = q["here"]
         words = names.put(q["say"][wording])
         got = Got(q["id"], q["kind"], model, self.which, wording + 1, words, eyes=q.get("eyes", False))
-        kept = Kept(session.door, model, names.put(q.get("in_part", "")))
+        kept = Kept(session.door, model, names.put(q.get("in_part", "")), self.may)
         if isinstance(session.door, sessions.Recorded):
             session.door.begin(words, names.put(q["bad" if bad else "right"]) if q["right"][0] else [])
         talk = session.talk
@@ -320,7 +323,9 @@ class Asker:
             talk.rig, talk._door = full, session.door
         got.asked, got.dollars, got.seconds = kept.asked, turn["dollars"], round(time.perf_counter() - began, 2)
         got.answer, got.lines = judge.answer(turn), turn["lines"]
-        got.offered = [{"name": row["name"], "says": row.get("says", ""), "lines": row["lines"]} for row in turn["versions"]]
+        got.offered = [
+            {"name": row["name"], "says": row.get("says", ""), "lines": row["lines"]} for row in turn["versions"]
+        ]
         got.by_code = not kept.asked
         got.helped = model == "deepseek" and openrouter.CAREFUL.name in turn["model"]
         if not judged:
@@ -385,6 +390,7 @@ def answers(held: Row, rows: Sequence[Got]) -> str:
         some = [row for row in rows if row.id == q["id"]]
         if not some:
             continue
+        q = as_named(q, some[0].names)
         out += ["", f"## {q['id']}", "", f"**A pass:** {q['pass']}" + (" *(Read these: code can't settle it.)*" if q.get("eyes") else "")]  # fmt: skip
         for row in some:
             took = "".join(f" It looked at: {json.dumps(one['look'], ensure_ascii=False)}." for one in row.looks)
@@ -394,13 +400,14 @@ def answers(held: Row, rows: Sequence[Got]) -> str:
     return "\n".join(out) + "\n"
 
 
-def reading(held: Row) -> str:
-    """The questions for people, with the track names of December 29."""
-    name = lambda text: NAMED.sub(lambda m: ", ".join(held["tracks"][k] for k in (held["groups"][m[2]] if m[1] else [m[2]])) if m[2] in {**held["tracks"], **held["groups"]} else m[0], text)  # noqa: E731  # fmt: skip
+def reading(held: Row, names: str = "then") -> str:
+    """The questions for people."""
+    called_now = {k: held["now"].get(name, name) if names == "now" else name for k, name in held["tracks"].items()}
+    name = lambda text: NAMED.sub(lambda m: ", ".join(called_now[k] for k in (held["groups"][m[2]] if m[1] else [m[2]])) if m[2] in {**held["tracks"], **held["groups"]} else m[0], text)  # noqa: E731  # fmt: skip
     out = ["# Hard questions for the chat", ""]
     for kind, called in held["kinds"].items():
         out += [f"## {called}", ""]
-        for q in (q for q in held["questions"] if q["kind"] == kind):
+        for q in (as_named(q, names) for q in held["questions"] if q["kind"] == kind):
             out += [f'**{q["id"]}**: "{name(q["say"][0])}"', ""]
             if q.get("before"):
                 out += ["Before it: " + " / ".join(name(one["say"]) for one in q["before"]), ""]
@@ -473,7 +480,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = p.parse_args(argv)
     held = json.loads(FILE.read_text())
     if args.what == "read":
-        print(reading(held))
+        print("\n".join(reading(held, names) for names in args.names))
         return 0
     if args.what == "plan":
         args.ask, args.bad = [], False
@@ -487,9 +494,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         told(folder, args.most)
 
-        def may() -> None:
+        def may(dollars: float) -> None:
+            """Before each request, so that only the last one can go over `--most`."""
             quiet()
-            if args.ask and chat.Spent().today() >= args.most:
+            if args.ask and chat.Spent().today() + dollars >= args.most:
                 raise sessions.Stopped(f"${args.most:g} is spent")
             if time.time() - began > args.minutes * 60:
                 raise sessions.Stopped(f"{args.minutes:g} minutes are up")
@@ -505,8 +513,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                     for q in some:
                         for wording in range(args.wordings if args.ask else 1):
                             for model in args.ask or ["recorded"]:
-                                if names == "now" and asker.other(q):
-                                    continue  # a name that was misheard is another one now
                                 got = asker.ask(q, wording, model, args.bad, args.what == "run")
                                 rows.append(got)
                                 if args.out and args.ask:  # paid for, so it is kept at once

@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -32,7 +33,7 @@ def begin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     song, some = sessions.made_up(tmp_path, json.loads(hard.SONG.read_text())["song"]).dir, list[hard.Asker]()
 
     def one(names: str = "then") -> hard.Asker:
-        some.append(hard.Asker(HELD, song, sessions.Recorded(), lambda: None, names))
+        some.append(hard.Asker(HELD, song, sessions.Recorded(), lambda _dollars: None, names))
         return some[-1]
 
     yield one
@@ -44,14 +45,15 @@ def begin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 def test_the_questions_hold_together() -> None:
     kinds = [q["kind"] for q in HELD["questions"]]
     assert len(EACH) == len(HELD["questions"]) and {kinds.count(kind) for kind in HELD["kinds"]} == {5}
-    names = {*HELD["tracks"], *HELD["groups"], *HELD["patterns"]}
-    for q in HELD["questions"]:
+    known = {*HELD["tracks"], *HELD["groups"], *HELD["patterns"]}
+    every = [hard.as_named(q, names) for q in HELD["questions"] for names in ("then", "now")]
+    for q in every:
         assert len(set(q["say"])) == 3 and q["pass"] and q["must"] is not None and q["start"] in HELD["starts"]
         assert q["right"] and q["bad"], q["id"]
         used = {found[2] for found in hard.NAMED.finditer(json.dumps([q["say"], q["must"], q["right"], q["bad"], q["pass"]]))}  # fmt: skip
-        assert used <= names, q["id"]
-        for name in q.get("may", []) + q.get("needs_names", []):
-            assert name.lstrip("*") in names, q["id"]
+        assert used <= known, q["id"]
+        for name in q.get("may", []):
+            assert name.lstrip("*") in known, q["id"]
     told = hard.reading(HELD)
     assert "Rotate the hats" in told and not hard.NAMED.search(told)
 
@@ -72,15 +74,10 @@ def test_right_answers_pass_and_wrong_ones_are_found(begin: Callable[..., hard.A
 
 
 def test_the_questions_survive_new_names(begin: Callable[..., hard.Asker]) -> None:
-    then = begin()
-    then.begin("today")
-    song = then.session.load()
-    ident = next(t["id"] for t in song.tracks if t["name"] == HELD["tracks"]["hats_b"])
-    now = begin("now")
-    now._now[ident] = "open hats"
-    got = now.ask(EACH["hostile-4"], 0)
-    assert got.verdict == "right" and any("open hats" in line for line in got.lines), got.why
-    assert now.other(EACH["voice-1"]) and not then.other(EACH["voice-1"])
+    asker = begin("now")
+    got = asker.ask(EACH["hostile-4"], 0)
+    assert got.verdict == "right" and any("Offbeat hat" in line for line in got.lines), got.why
+    assert "Offbeat hat" in hard.reading(HELD, "now") and "perc 2" not in hard.reading(HELD, "now")
 
 
 def test_versions_have_to_be_the_readings(begin: Callable[..., hard.Asker]) -> None:
@@ -114,13 +111,25 @@ def test_a_plan_asks_nobody_and_tells_the_cost(capsys: Any, monkeypatch: pytest.
     monkeypatch.setattr(openrouter, "Door", lambda *_: pytest.fail("it would ask"))
     assert hard.main(["plan", "--only", "nothing-2"]) == 0
     out = capsys.readouterr().out
-    assert "1 questions, 1 of them for a model, asked 3 times each: 3 requests" in out and "sonnet      about $0." in out
+    assert (
+        "1 questions, 1 of them for a model, asked 3 times each: 3 requests" in out and "sonnet      about $0." in out
+    )
 
 
 def test_an_old_version_without_the_tracks_is_told() -> None:
-    class Empty:
-        tracks: list[Row] = []
-
     with pytest.raises(ProjectError, match="has no track"):
-        hard.Names(HELD, Empty())  # type: ignore[arg-type]
+        hard.Names(HELD, SimpleNamespace(tracks=[]))  # type: ignore[arg-type]
 
+
+def test_it_stops_in_the_middle_of_a_question_when_the_money_is_gone(begin: Callable[..., hard.Asker]) -> None:
+    asker, asked = begin(), list[float]()
+
+    def may(dollars: float) -> None:
+        asked.append(dollars)
+        if len(asked) > 2:  # before the question, before the first request, and before the one with what the look found
+            raise sessions.Stopped("$1 is spent")
+
+    asker.begin("today")
+    asker.may = may
+    with pytest.raises(sessions.Stopped, match="spent"):
+        asker.ask(EACH["broken-3"], 0)
