@@ -24,7 +24,7 @@
 //!
 //! **What played into a deleted track** plays where that one did. Who was ducked by it is ducked by nothing.
 //!
-//! **An empty track** has no clip. Nothing that is not empty plays into it, lies in it or is ducked by it. A return is never
+//! **An empty track** has no clip, or only clips without a note. Nothing that is not empty plays into it, lies in it or is ducked by it. A return is never
 //! empty: it waits for what is sent to it.
 
 use std::collections::HashSet;
@@ -352,7 +352,7 @@ pub fn empty(project: &Project) -> Vec<&str> {
     let tracks = project.tracks();
     let mut full: HashSet<i64> = tracks
         .iter()
-        .filter(|track| matches!(text(track, "kind"), "return" | "main") || !list(track, "clips").is_empty())
+        .filter(|track| matches!(text(track, "kind"), "return" | "main") || list(track, "clips").iter().any(holds_some))
         .map(id)
         .collect();
     loop {
@@ -374,6 +374,11 @@ pub fn empty(project: &Project) -> Vec<&str> {
         full.extend(more);
     }
     tracks.iter().filter(|track| !full.contains(&id(track))).map(|track| text(track, "name")).collect()
+}
+
+/// Is there anything in the clip? One that is switched off still has it.
+fn holds_some(clip: &Value) -> bool {
+    text(clip, "kind") != "midi" || !list(clip, "notes").is_empty()
 }
 
 /// The tracks that its devices listen to, also those in a rack.
@@ -686,6 +691,7 @@ mod tests {
     fn empty_is_what_holds_nothing_and_serves_nobody() {
         let mut song = song();
         song.tracks_mut()[4]["clips"] = json!([{"start": 0.0, "end": 4.0}]); // Ride, in Tops, in Drums
+        song.tracks_mut()[5]["clips"] = json!([{"kind": "midi", "start": 0.0, "end": 4.0, "notes": []}]); // Bass
         assert_eq!(empty(&song), ["Kick", "Hats", "Bass"]);
         song.tracks_mut()[4]["devices"] = json!([{"index": 0, "key": {"track": 2, "tap": "PostFxOut"}}]);
         assert_eq!(empty(&song), ["Hats", "Bass"]);

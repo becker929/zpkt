@@ -462,7 +462,7 @@ no Live. Not there yet: taking a device out again (`--clear` drops every edit), 
 - **A new group changes no sound.** It takes the place of its first track, and what that played into. A track that goes into a
   group plays into it, so the group's fader moves it. One with a bus of its own choice goes on playing there.
 - **What played into a track that goes** plays where that one did. What was ducked by it is ducked by nothing.
-- **Empty** is what has no clip, where nothing that isn't empty plays into it, lies in it or is ducked by it. A return is
+- **Empty** is what has no clip, or only clips without a note, where nothing that isn't empty plays into it, lies in it or is ducked by it. A return is
   never empty. The line that is kept names what went, so it does the same when a set is imported again.
 - Only the program in Rust makes these lines (`make rust`). Python asks it.
 - `export-set` writes the names into a set. It refuses a song with other groups or fewer tracks, since it can't write those yet.
