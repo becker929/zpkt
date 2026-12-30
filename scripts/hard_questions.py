@@ -38,8 +38,8 @@ The fields of a question:
 
 **Tracks have names of their own here**: {hats_b} is the track that was called "perc 2" on December 29, 2026. They are found in the song's
 version of that day, and followed by their number. So the questions survive when the tracks are renamed. `--names then` asks with
-the names of that day, which are confusing on purpose. `--names now` asks with the clear names of the list "now" (HW003 since the
-version after them). A few questions make no sense with those, and have others under "now". Comparing the two says what tidier names
+the names of that day, which are confusing on purpose. `--names now` asks with the clear names that HW003
+got after that (scripts/session_names.py), and without the empty tracks. A few questions make no sense with those, and have others under "now". Comparing the two says what tidier names
 are worth.
 """
 
@@ -59,7 +59,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts import session_judge as judge
-from scripts import sessions
+from scripts import session_names, sessions
 
 from zpkt.daw import chat, chat_sees, openrouter
 from zpkt.daw.model import PROJECT, Project, ProjectError
@@ -67,6 +67,7 @@ from zpkt.daw.model import PROJECT, Project, ProjectError
 Row = dict[str, Any]
 May = Callable[[float], object]
 FILE = Path(__file__).parent / "data" / "hard_questions.json"
+NEW = Path(__file__).parent / "data" / "hw003-names.json"  # its tracks' new names
 SONG = Path(__file__).parent / "data" / "hw003-dec29.json"  # the same song in tones, for runs without the real one
 TELLS = ("here", "sounds", "names", "looks")
 MODELS = {"deepseek": "", "sonnet": "careful: ", "sonnet-long": "careful: "}  # how the chat is told who should answer
@@ -100,11 +101,11 @@ class Names:
 
     def read(self, project: Project) -> None:
         now = {t["id"]: t["name"] for t in project.tracks}
-        self.names = {key: now[ident] for key, ident in self.ids.items()}
+        self.names = {key: now[ident] for key, ident in self.ids.items() if ident in now}  # an empty one may be gone
 
     def each(self, key: str) -> list[str]:
         star, name = key[:1] == "*", key.lstrip("*")
-        return [self.names[one] for one in self.held["groups"][name]] if star else [self.names[name]]
+        return [self.names[one] for one in (self.held["groups"][name] if star else [name]) if one in self.names]
 
     def put(self, what: Any, pattern: bool = False) -> Any:
         """The same with the names in it. In a list, {*vox} stands for all the voices. `pattern`: it is a regular expression."""
@@ -258,7 +259,7 @@ class Asker:
         self.held, self.song, self.may, self.which = held, song, may, names
         self.session = sessions.Session(lambda: Project.load(song), door, lambda: may(0.0))
         self.session.first = self.session.held
-        self._now = {t["id"]: held["now"].get(t["name"], t["name"]) for t in Project.load(song).tracks}
+        self._last = Project.load(song)
         self._begins = dict[str, bytes]()
         self.names: Names | None = None
 
@@ -272,7 +273,11 @@ class Asker:
                     self.session._by_hand({**step, "lines": lines})
                     self.names = Names(self.held, self.session.song())
                     if self.which == "now":
-                        self._called(self._now)
+                        now = session_names.Names.between([self.session.song()], self._last)
+                        if not now.new:  # the song in tones has the old names. Those of the song itself are in a file
+                            now = session_names.of_file(NEW)
+                        self.session._by_hand({"lines": now.lines(self.session.load())})
+                        self.names.read(self.session.song())
                 else:
                     assert self.names
                     self.session._by_hand(self.names.put(step))
@@ -402,7 +407,8 @@ def answers(held: Row, rows: Sequence[Got]) -> str:
 
 def reading(held: Row, names: str = "then") -> str:
     """The questions for people."""
-    called_now = {k: held["now"].get(name, name) if names == "now" else name for k, name in held["tracks"].items()}
+    new = session_names.of_file(NEW).new if names == "now" else {}
+    called_now = {key: new.get(name, name) for key, name in held["tracks"].items()}
     name = lambda text: NAMED.sub(lambda m: ", ".join(called_now[k] for k in (held["groups"][m[2]] if m[1] else [m[2]])) if m[2] in {**held["tracks"], **held["groups"]} else m[0], text)  # noqa: E731  # fmt: skip
     out = ["# Hard questions for the chat", ""]
     for kind, called in held["kinds"].items():
