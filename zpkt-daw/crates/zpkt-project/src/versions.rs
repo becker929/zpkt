@@ -513,8 +513,8 @@ mod tests {
             let head = json!({"n": n, "name": s2, "mark": s1, "saved": 0, "edits": 0});
             let _ = label(&head);
             let _ = told(&head, &s1);
-            assert!(next_version_number(&[head.clone()]) >= 1);
-            let _ = find_matching_version(&[head.clone()], &s2);
+            assert!(next_version_number(std::slice::from_ref(&head)) >= 1);
+            let _ = find_matching_version(std::slice::from_ref(&head), &s2);
             let _ = find_same_version(&[head], &s1, &s2);
 
             let payload = format!("{s1}\n{s2}");

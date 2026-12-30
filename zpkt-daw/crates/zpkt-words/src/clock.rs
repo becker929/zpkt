@@ -57,7 +57,7 @@ pub fn day(at: f64) -> String {
 /// `time.strftime("%Y-%m-%dT%H:%M:%S%z")`: now, on this machine's clock.
 pub fn stamp() -> String {
     let at = local(now());
-    format_iso_stamp(at.tm_year, at.tm_mon, at.tm_mday, at.tm_hour, at.tm_min, at.tm_sec, at.tm_gmtoff as i64)
+    format_iso_stamp(at.tm_year, at.tm_mon, at.tm_mday, at.tm_hour, at.tm_min, at.tm_sec, at.tm_gmtoff)
 }
 
 /// A time as a transcript has it: seconds, thousandths of one, or a date in words ("2026-12-28T20:15:00.123Z"). 0: none.

@@ -122,7 +122,7 @@ mod tests {
             let _ = parse_jsonl_rows(raw.as_bytes());
             let mut row = Row::new();
             row.insert("k".to_owned(), Value::String(raw.clone()));
-            let formatted = format_rows(&[row.clone()]);
+            let formatted = format_rows(std::slice::from_ref(&row));
             assert_eq!(parse_jsonl_rows(formatted.as_bytes()), vec![row]);
 
             let name = format!("f{}.jsonl", rng.range(10_000));

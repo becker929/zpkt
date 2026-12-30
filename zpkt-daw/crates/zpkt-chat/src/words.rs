@@ -1364,7 +1364,7 @@ mod tests {
         .unwrap();
         let span = edit_bar_span(&edit).unwrap();
         assert_eq!(span.0, "Kick");
-        let _ = place_of(&[edit.clone()], &song, Some((i64::MAX, i64::MAX)));
+        let _ = place_of(std::slice::from_ref(&edit), &song, Some((i64::MAX, i64::MAX)));
         let _ = for_a_round(&[edit], &song, (i64::MAX, i64::MAX), i64::MAX);
     }
 
@@ -1424,7 +1424,7 @@ mod tests {
                 edit.insert("goal".into(), json!(rng.i64_edge()));
             }
             let _ = edit_bar_span(&edit);
-            let _ = place_of(&[edit.clone()], &song, Some((rng.i64_edge(), rng.i64_edge())));
+            let _ = place_of(std::slice::from_ref(&edit), &song, Some((rng.i64_edge(), rng.i64_edge())));
             let _ = for_a_round(&[edit], &song, (rng.i64_edge(), rng.i64_edge()), rng.i64_edge());
 
             let spans: Vec<(i64, i64)> = (0..rng.usize(6)).map(|_| (rng.i64_edge(), rng.i64_edge())).collect();

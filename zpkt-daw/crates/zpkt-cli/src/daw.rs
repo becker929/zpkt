@@ -400,7 +400,7 @@ mod tests {
             let _ = should_run_in_rust(&s1, rng.coin(), rng.coin(), rng.coin());
             let words: Vec<OsString> = (0..rng.range(4)).map(|_| OsString::from(rng.text(8))).collect();
             let _ = parse_pages_ports(&words);
-            let _ = format_diff_section(&s1, &[s2.clone()]);
+            let _ = format_diff_section(&s1, std::slice::from_ref(&s2));
             let _ = build_compare_render_argv(&s1, &s2);
             let tracks = vec![s1.clone()];
             let _ = build_stems_argv(&s1, &tracks, &s2, (0.0, 4.0), Path::new("/tmp"));
