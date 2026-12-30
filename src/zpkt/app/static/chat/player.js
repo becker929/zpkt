@@ -76,7 +76,7 @@ const Player = (() => {
     last = now;
   }, 1000);
   // Any tap on the page does, when it asks for one. The keys of a card do it themselves.
-  document.addEventListener("click", e => { if (asks && !e.target.closest?.(".play,.key")) { wake(); if (deck) begin(); changed(); } }, true);
+  document.addEventListener("click", e => { if (asks && !e.target.closest?.(".play,.key,.hear")) { wake(); if (deck) begin(); changed(); } }, true);
 
   // "No sound?": a new connection in this tap, three beeps on it, and what the phone says of it. The music goes on after.
   function check(tell) {

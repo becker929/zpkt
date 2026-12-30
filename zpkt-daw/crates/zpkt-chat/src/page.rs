@@ -52,11 +52,14 @@ const SOUNDS: usize = 400;
 const JOBS: usize = 30;
 const HTML: &str = include_str!("../../../../src/zpkt/app/static/chat/index.html");
 const JS: &str = "text/javascript; charset=utf-8";
-const FILES: [(&str, &str, &str); 4] = [
+const FILES: [(&str, &str, &str); 7] = [
     ("/chat.css", "text/css; charset=utf-8", include_str!("../../../../src/zpkt/app/static/chat/chat.css")),
     ("/chat.js", JS, include_str!("../../../../src/zpkt/app/static/chat/chat.js")),
     ("/chat-api.js", JS, include_str!("../../../../src/zpkt/app/static/chat/chat-api.js")),
     ("/player.js", JS, include_str!("../../../../src/zpkt/app/static/chat/player.js")),
+    ("/whole.js", JS, include_str!("../../../../src/zpkt/app/static/chat/whole.js")),
+    ("/timeline.js", JS, include_str!("../../../../src/zpkt/app/static/shell/timeline.js")),
+    ("/timeline.css", "text/css; charset=utf-8", include_str!("../../../../src/zpkt/app/static/shell/timeline.css")),
 ];
 const OFF: &str = "The chat is off. Put daw_chat = true in ~/.config/zpkt/rig.toml and start the app again";
 

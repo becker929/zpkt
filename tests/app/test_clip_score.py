@@ -17,7 +17,8 @@ SHELL = Path(line_commands.__file__).parent / "static" / "shell"
 
 
 def test_a_tap_on_a_clip_opens_it_and_the_score_is_served(rig):
-    js, html = (SHELL / "line.js").read_text(), (SHELL.parent / "line" / "index.html").read_text()
+    js = (SHELL / "timeline.js").read_text() + (SHELL / "line.js").read_text()
+    html = (SHELL.parent / "line" / "index.html").read_text()
     assert 'id="tlclip"' in html and "/app/shell/score.js" in html
     assert 'data-r="${esc(r.id)}"' in js and "return openClip(rg.dataset.r);" in js
     assert '"/app/shell/abcjs-basic-min.js"' in js and "window.Score.abc(" in js

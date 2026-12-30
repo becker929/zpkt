@@ -34,6 +34,7 @@ from zpkt.ableton_live import collage as live_collage
 from zpkt.ableton_live import lane as live_lane
 from zpkt.app import clipview, collage_commands, effects
 from zpkt.app.bus import BadRequest, Bus, Command, Reply
+from zpkt.app.outline import outline
 from zpkt.audio import words as audio_words
 
 if TYPE_CHECKING:
@@ -136,7 +137,7 @@ def read(desk: Desk, cmd: Command) -> Reply:
     for source in {r["source"] for r in regions}:
         path = Path(source)
         if path.is_file():
-            outlines[source] = clipview.outline(path)
+            outlines[source] = outline(path, clipview.RATE)
     per = float(found["beats_per_bar"] or 4.0)
     clip_ends = [live_lane.end(r, found["tempo"]) for r in regions]
     bars, target_bars = collage_commands.effective_bars(desk, float(found["song_beats"]), per, clip_ends)
