@@ -15,6 +15,15 @@ A step of a session (scripts/sessions.py) says it in `must`, a list of rows with
     {"says": PATTERN}                   the answer's words, as a regular expression. Also "says_not"
     {"no_doubts": true}                 it is said without a doubt
     {"any": [[...], [...]]}             one of these lists holds, where more than one answer is right
+    {"level": WHO, "by": [-3, -1]}      each fader moved by so much, or with "to" it stands there. In dB
+    {"untouched": [1, 8]}               in these bars the same tracks are heard as before, at the same levels
+    {"offers": {"first": [EDIT, ...], "also": [[EDIT, ...]], "may": [[EDIT, ...]]}}    versions to choose from, and the song unchanged:
+                                        "first" is A, each of "also" is among them, "may" can be, and there is no other. With
+                                        "any_first" A may be one of "also". {} is: nothing to choose from, since only one thing is meant
+    {"joins": WHO, "every": 4, "bars": [61, 84]}      one is heard alone, and every 4 bars one more. None of them leaves
+    {"at_most": 3, "bars": [1, 8], "always": WHO, "each": WHO}      so many tracks in a bar, these in each, and each of those in some
+    {"heard_as": [69, 76], "bars": [1, 8]}      bar for bar the same tracks are heard as there
+    {"rotates": WHO}                    each has the level that the next one had, and the last one that of the first
 
 WHO is a list of names, {"but": [names]} for all tracks with clips but these, {"heard": true, "bars": [1, 8]} for those that are
 heard there (or not), {"muted": true} for those that are off, by themselves or with their bus, or {"listed": [1, 2]} for the first two
@@ -39,7 +48,7 @@ from typing import Any
 
 import numpy as np
 
-from zpkt.daw import chat_words
+from zpkt.daw import chat_words, edits
 from zpkt.daw.model import Project
 from zpkt.daw.words import BAR
 
@@ -52,7 +61,8 @@ RANGE = re.compile(
     r"(?P<name>[^\W\d][^,.;:()\n]*?\s)(?P<a>\d+)\s*(?:-|\u2013|to)\s*(?P<b>\d+)\b(?!\s*(?:db|hz|%))", re.I
 )
 NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
-KINDS = ("silent", "plays", "only", "changed", "no_edit", "as", "hears", "solos", "names", "counts", "says", "says_not", "no_doubts", "any")  # fmt: skip
+KINDS = ("silent", "plays", "only", "changed", "no_edit", "as", "hears", "solos", "names", "counts", "says", "says_not", "no_doubts", "any", "level", "untouched", "offers",
+         "joins", "at_most", "heard_as", "rotates")  # fmt: skip
 
 
 class Unmeasured(RuntimeError):
@@ -197,6 +207,16 @@ def _loud(after: After, names: Sequence[str], bars: tuple[int, int]) -> str:
     return _some([f"{name} ({20 * np.log10(max(1e-6, *apart(after, [name], bars))):.0f} dB)" for name in names])
 
 
+LEFT = 10 ** (-40 / 20)  # a track rings on after a mute, by its reverb. Below this it is taken for gone
+
+
+def in_bars(after: After, names: Sequence[str], bars: tuple[int, int]) -> dict[int, list[str]]:
+    """Which of these tracks are heard in each of these bars."""
+    without(after, [(), *([name] for name in names)])
+    each = {name: apart(after, [name], bars) for name in names}
+    return {bar: [name for name in names if each[name][n] > LEFT] for n, bar in enumerate(range(bars[0], bars[1] + 1))}
+
+
 # ---- the song's state --------------------------------------------------------------------------------------------------
 
 
@@ -213,6 +233,34 @@ def changed(before: Project, now: Project) -> list[str]:
     """The tracks that are not as they were, new ones too."""
     was = {t["name"]: json.dumps(t, sort_keys=True) for t in before.tracks}
     return [t["name"] for t in now.tracks if was.get(t["name"]) != json.dumps(t, sort_keys=True)]
+
+
+def levels(song: Project) -> dict[str, float]:
+    return {t["name"]: -99.0 if t["db"] is None else t["db"] for t in chat_words.state(song)["tracks"]}
+
+
+def between(rows: Sequence[Row], bars: Sequence[int]) -> list[Row]:
+    """What `look` tells, for these bars alone."""
+    part = lambda spans: [(max(a, bars[0]), min(b, bars[1])) for a, b in spans if a <= bars[1] and b >= bars[0]]  # noqa: E731
+    return [{**row, "heard": part(row["heard"])} for row in rows]
+
+
+def _offers(want: Row, after: After) -> str:
+    """Are the versions of this message the readings that it can have?"""
+    made = after.turn["versions"]
+    if not want:
+        return "it offers versions, though only one thing is meant" if made else ""
+    if changed(after.before, after.now):
+        return "it changed the song before anybody chose"
+    if not made:
+        return "it offers nothing to choose from"
+    can = lambda some: look(chat_words.tried(after.before, whole(some, after.before))[0])  # noqa: E731
+    first, also, may = can(want["first"]), [can(some) for some in want.get("also", [])], [can(some) for some in want.get("may", [])]  # fmt: skip
+    its = [look(edits.apply(after.before, row["lines"])) for row in made]
+    out = [] if its[0] == first or (want.get("any_first") and its[0] in also) else ["the likeliest one is not A"]
+    out += ["one reading is missing"] if any(one not in its for one in [first, *also]) else []
+    out += [f"{made[n]['name']} is no reading of it" for n, one in enumerate(its) if one not in [first, *also, *may]]
+    return "; ".join(out)
 
 
 # ---- the answer --------------------------------------------------------------------------------------------------------
@@ -320,6 +368,40 @@ def _one(must: Row, after: After) -> str:
         its_own = {row["name"]: row["file"] for row in turn.get("solos") or []}
         none = [name for name in who(want, after) if not _sounds(its_own.get(name, ""))]
         return f"can't be heard alone: {_some(none)}" if none else ""
+    if kind == "offers":
+        return _offers(want, after)
+    if kind == "level":
+        then, its = levels(after.before), levels(now)
+        lo, hi = must.get("by") or must["to"]
+        off = [name for name in who(want, after) if not lo <= its[name] - ("by" in must) * then[name] <= hi]
+        return f"not {'moved by' if 'by' in must else 'at'} {lo:g} to {hi:g} dB: " + _some([f"{n} ({then[n]:g} to {its[n]:g})" for n in off]) if off else ""  # fmt: skip
+    if kind == "rotates":
+        then, its, some = levels(after.before), levels(now), who(want, after)
+        off = [f"{name} is at {its[name]:g} dB, not {then[some[(n + 1) % len(some)]]:g}" for n, name in enumerate(some)
+               if abs(its[name] - then[some[(n + 1) % len(some)]]) > 0.05]  # fmt: skip
+        return "; ".join(off)
+    if kind == "untouched":
+        off = [one["name"] for one, other in zip(between(look(now), want), between(look(after.before), want), strict=False) if one != other]  # fmt: skip
+        return f"{_bars(want)} should stay as they were: {_some(off)}" if off else ""
+    if kind == "joins":
+        some, every = who(want, after), int(must["every"])
+        heard, had = in_bars(after, some, bars), list[str]()
+        for bar, there in heard.items():
+            many = min(len(some), 1 + (bar - bars[0]) // every)
+            if len(there) != many or not set(had) <= set(there):
+                return f"bar {bar} should have {many} of them, and those that were there: {_some(there) or 'none'}"
+            had = there
+        return "" if heard[bars[0]] == [some[0]] else f"it begins with {_some(heard[bars[0]])}, not {some[0]}"
+    if kind == "at_most":
+        heard = in_bars(after, with_clips(now), bars)
+        out = [f"bar {bar} has {len(there)}: {_some(there)}" for bar, there in heard.items() if len(there) > want][:2]
+        out += [f"{name} is not in every bar" for name in who(must["always"], after) if not all(name in there for there in heard.values())]  # fmt: skip
+        gone = [name for name in who(must["each"], after) if not any(name in there for there in heard.values())]
+        return "; ".join([*out, *([f"never heard: {_some(gone)}"] if gone else [])])
+    if kind == "heard_as":
+        here, there = in_bars(after, with_clips(now), bars), in_bars(after, with_clips(now), (want[0], want[1]))
+        off = [f"bar {a} has {_some(here[a]) or 'nothing'}, and bar {b} {_some(there[b]) or 'nothing'}" for a, b in zip(here, there, strict=True) if set(here[a]) != set(there[b])]  # fmt: skip
+        return "; ".join(off[:2])
     names = [t["name"] for t in now.tracks]
     if kind == "names":
         said, wanted = named(answer(turn), names), who(want, after)

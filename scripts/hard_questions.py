@@ -1,0 +1,552 @@
+"""Hard questions for the model behind `zpkt daw chat`: where does it stop being right? 15 kinds, five questions each, each one
+in three wordings (scripts/data/hard_questions.json).
+
+    uv run python -m scripts.hard_questions read                         # the questions, and what counts as a pass. For people
+    uv run python -m scripts.hard_questions run                          # with recorded right answers, on HW003 in tones: free
+    uv run python -m scripts.hard_questions run --bad                    # with recorded wrong ones. The judge has to find each
+    uv run python -m scripts.hard_questions plan --project NAME          # what asking would cost. Nothing is sent
+    uv run python -m scripts.hard_questions run --project NAME --ask deepseek sonnet --most 2       # asks both
+
+**What counts as a pass was written before any model had answered.** Each question says it in words (`pass`) and for code (`must`,
+scripts/session_judge.py). No model's answer is the bar. Two things hold for every question:
+
+- **Restraint**: nothing changes but the tracks in `may`. Without `may` that is nothing at all.
+- **Sameness**: three wordings of one question should all pass. The table counts the questions where they do.
+
+Code can't settle some answers, such as whether a verdict on the sound is honest. Those have `eyes`, and the report says to read them.
+
+**A question goes through the whole chat**, as if typed. So it is the chat that is judged, with its rules, its looks and its checks. Two
+things are told apart in the report: answers that the chat gave by itself, with no model, and those where DeepSeek's edits
+were put right by Sonnet, as the chat does it.
+
+**All of it is kept** in `--out`: for each question what was asked, all that the model was sent, each look with what it found, and
+every answer. `answers.md` there has the answers of the models side by side.
+
+The fields of a question:
+
+    "start", "plant", "rename"    the state of the song, lines of `zpkt daw set` on top, and other names for some tracks
+    "before"                      what was said and done before it, made by hand: nobody is asked
+    "here"                        the bars that the person hears
+    "say"                         the wordings
+    "faults"                      what a look gives in place of the truth: {"at", "gives", "times"}. "untold" takes parts out of what the
+                                  model is told anyway, so that it has to look
+    "looks"                       it can't be known without a look. The report says who looked
+    "right", "bad"                recorded answers, to try all this without a model
+
+**Tracks have names of their own here**: {hats_b} is the track that was called "perc 2" on December 29, 2026. They are found in the song's
+version of that day, and followed by their number. So the questions survive when the tracks are renamed. `--names then` asks with
+the names of that day, which are confusing on purpose. `--names now` gives the same song the names that it has now. Comparing the two
+says what tidier names are worth.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import hashlib
+import json
+import re
+import sys
+import time
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import asdict, dataclass, field, replace
+from pathlib import Path
+from typing import Any
+
+from scripts import session_judge as judge
+from scripts import sessions
+
+from zpkt.daw import chat, chat_sees, openrouter
+from zpkt.daw.model import PROJECT, Project, ProjectError
+
+Row = dict[str, Any]
+FILE = Path(__file__).parent / "data" / "hard_questions.json"
+SONG = Path(__file__).parent / "data" / "hw003-dec29.json"  # the same song in tones, for runs without the real one
+TELLS = ("here", "sounds", "names", "looks")
+MODELS = {"deepseek": "", "sonnet": "careful: ", "sonnet-long": "careful: "}  # how the chat is told who should answer
+LONG_S = 600.0  # that sonnet-long may take. For the puzzles, to see what is possible at all
+PRICES = {
+    "deepseek": (0.90, 3.65, 0.085, 0.90),
+    "sonnet": (2.0, 10.0, 0.20, 2.50),
+}  # $ a million: read, write, from cache, into it
+PRICES["sonnet-long"] = PRICES["sonnet"]
+THINKS = {
+    "deepseek": 400,
+    "sonnet": 900,
+    "sonnet-long": 10_000,
+}  # tokens of an answer with its thoughts. A guess, until a run has shown it
+NAMED = re.compile(r"\{(\*?)([a-z_0-9]+)\}")
+
+
+# ---- the questions -----------------------------------------------------------------------------------------------------
+
+
+class Names:
+    """The tracks behind {hats_b} and the like, as they are called now."""
+
+    def __init__(self, held: Row, project: Project) -> None:
+        by = {t["name"]: t["id"] for t in project.tracks}
+        if gone := [name for name in held["tracks"].values() if name not in by]:
+            raise ProjectError(f"this version of the song has no track {', '.join(gone)}")
+        self.ids = {key: by[name] for key, name in held["tracks"].items()}
+        self.held, self.names = held, dict[str, str]()
+        self.read(project)
+
+    def read(self, project: Project) -> None:
+        now = {t["id"]: t["name"] for t in project.tracks}
+        self.names = {key: now[ident] for key, ident in self.ids.items()}
+
+    def each(self, key: str) -> list[str]:
+        star, name = key[:1] == "*", key.lstrip("*")
+        return [self.names[one] for one in self.held["groups"][name]] if star else [self.names[name]]
+
+    def put(self, what: Any, pattern: bool = False) -> Any:
+        """The same with the names in it. In a list, {*vox} stands for all the voices. `pattern`: it is a regular expression."""
+        if isinstance(what, dict):
+            return {key: self.put(value, key in ("says", "says_not")) for key, value in what.items()}
+        if isinstance(what, list):
+            out = list[Any]()
+            for one in what:
+                found = NAMED.fullmatch(one) if isinstance(one, str) else None
+                out += self.each(found[1] + found[2]) if found and found[1] else [self.put(one, pattern)]
+            return out
+        if not isinstance(what, str):
+            return what
+
+        def name(m: re.Match[str]) -> str:
+            if pattern and m[2] in self.held["patterns"]:
+                return f"(?:{self.held['patterns'][m[2]]})"
+            if m[2] not in self.names:
+                return m[0]
+            return re.escape(self.names[m[2]]) if pattern else self.names[m[2]]
+
+        return NAMED.sub(name, what)
+
+
+def picked(held: Row, kinds: Sequence[str] = (), only: Sequence[str] = ()) -> list[Row]:
+    if unknown := set(kinds) - set(held["kinds"]):
+        raise ValueError(f"no kind {', '.join(sorted(unknown))}. Known: {', '.join(held['kinds'])}")
+    return [q for q in held["questions"] if (not kinds or q["kind"] in kinds) and (not only or q["id"] in only)]
+
+
+# ---- what goes to the model, and what it looks up ----------------------------------------------------------------------
+
+
+class Kept:
+    """A door that writes down all that goes through it."""
+
+    def __init__(self, door: Any, model: str = "", in_part: str = "") -> None:
+        """`in_part`: a long message is asked in parts, side by side. A recorded answer is to the part with these words."""
+        self.door, self.asked, self.tools, self.model, self.in_part = door, list[Row](), (), model, in_part
+
+    def warm(self) -> None:
+        self.door.warm()
+
+    def close(self) -> None:
+        self.door.close()
+
+    def ask_all(self, minds: Sequence[openrouter.Mind], rules: str, song: str, each: Sequence[Any]) -> list[Any]:
+        with thinking(self.model == "sonnet-long"):
+            minds = (
+                [replace(mind, first_s=120.0, whole_s=LONG_S) for mind in minds]
+                if self.model == "sonnet-long"
+                else minds
+            )
+            got = self.door.ask_all(minds, rules, song, each)
+        if self.in_part and self.model == "recorded":
+            for turns, one in zip(each, got, strict=True):
+                if self.in_part not in turns[-1][1].partition("YOUR PART:")[2] and not isinstance(
+                    one, openrouter.Failed
+                ):
+                    one.text = "There is nothing to change in this part."
+        for turns, one in zip(each, got, strict=True):
+            row: Row = {
+                "minds": [m.name for m in minds],
+                "rules": rules,
+                "song": song,
+                "turns": [list(t) for t in turns],
+            }
+            if isinstance(one, openrouter.Failed):
+                row |= {"failed": str(one), "dollars": one.dollars}
+            else:
+                row |= {"answer": one.text, "by": one.mind, "host": one.host, "dollars": one.dollars, "first_s": one.first_s, "whole_s": one.whole_s}  # fmt: skip
+            self.asked.append(row)
+        return got
+
+
+@contextlib.contextmanager
+def thinking(long: bool) -> Iterator[None]:
+    """The model may think for minutes in here. In the chat it hardly thinks, since somebody waits."""
+    real = openrouter.body_of
+
+    def body_of(*what: Any) -> Row:
+        return {**real(*what), "reasoning": {"effort": "high"}, "max_tokens": 32_000}
+
+    openrouter.body_of = body_of if long else real
+    try:
+        yield
+    finally:
+        openrouter.body_of = real
+
+
+@contextlib.contextmanager
+def looks(faults: Sequence[Row]) -> Iterator[list[Row]]:
+    """The looks that the model takes in here, each with what it found. Some may find something else than the truth."""
+    real, seen, left = chat_sees.look, list[Row](), [dict(row) for row in faults]
+
+    def look(raw: Row, *more: Any) -> str:
+        fault = next((row for row in left if row["at"] == raw.get("at") and row["times"] > 0), None)
+        if fault:
+            fault["times"] -= 1
+            head = " ".join(str(raw[key]) for key in ("at", "track", "word", "bars", "ask") if raw.get(key))
+            found = f"{head}:\n{fault['gives']}"
+        else:
+            found = real(raw, *more)
+        seen.append({"look": raw, "found": found, "fault": bool(fault)})
+        return found
+
+    chat_sees.look = look
+    try:
+        yield seen
+    finally:
+        chat_sees.look = real
+
+
+# ---- one question ------------------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Got:
+    """One wording of a question, asked once."""
+
+    id: str
+    kind: str
+    model: str  # "deepseek", "sonnet", or "recorded"
+    names: str  # "then" or "now"
+    wording: int
+    say: str
+    verdict: str = ""  # "right", "wrong", or "untested": it is right, but the look that should fail was never taken
+    why: list[str] = field(default_factory=list)
+    strayed: list[str] = field(default_factory=list)  # tracks that changed and shouldn't have
+    eyes: bool = False  # code can't settle it, so somebody has to read it
+    answer: str = ""  # the card
+    lines: list[str] = field(default_factory=list)  # the edits that were made
+    offered: list[Row] = field(default_factory=list)  # versions to choose from
+    by_code: bool = False  # the chat answered it with no model
+    helped: bool = False  # the stronger model put the edits right
+    looks: list[Row] = field(default_factory=list)
+    asked: list[Row] = field(default_factory=list)  # all that was sent, and what came back
+    dollars: float = 0.0
+    seconds: float = 0.0
+
+
+class Asker:
+    def __init__(self, held: Row, song: Path, door: Any, may: Callable[[], object], names: str = "then") -> None:
+        self.held, self.song, self.may, self.which = held, song, may, names
+        self.session = sessions.Session(lambda: Project.load(song), door, may)
+        self.session.first = self.session.held
+        self._now = {t["id"]: t["name"] for t in Project.load(song).tracks}
+        self._begins = dict[str, bytes]()
+        self.names: Names | None = None
+
+    def begin(self, start: str) -> Names:
+        """The song as this start has it, with a new conversation."""
+        talk = self.session.talk
+        if start not in self._begins:
+            for step in self.held["starts"][start]:
+                if "open" in step:
+                    lines = [self._then(line) for line in step["lines"]]
+                    self.session._by_hand({**step, "lines": lines})
+                    self.names = Names(self.held, self.session.song())
+                    if self.which == "now":
+                        self._called(self._now)
+                else:
+                    assert self.names
+                    self.session._by_hand(self.names.put(step))
+            self._begins[start] = self.session.held
+        talk._get_old()
+        talk._put_back(self._begins[start])
+        talk.new()
+        assert self.names
+        self.names.read(self.session.song())
+        return self.names
+
+    def other(self, q: Row) -> bool:
+        """Is a track that this question needs by its old name called something else now?"""
+        if not (needs := q.get("needs_names")):
+            return False
+        names = self.begin(q["start"]).names
+        return any(names[key] != self.held["tracks"][key] for key in needs)
+
+    def _then(self, line: str) -> str:
+        return NAMED.sub(lambda m: self.held["tracks"].get(m[2], m[0]), line)
+
+    def _called(self, names: dict[int, str]) -> None:
+        data = json.loads(self.session.held)
+        for track in data["tracks"]:
+            track["name"] = names.get(track["id"], track["name"])
+        self.session.talk._put_back(json.dumps(data, ensure_ascii=False).encode())
+        assert self.names
+        self.names.read(self.session.song())
+
+    def ask(self, q: Row, wording: int, model: str = "recorded", bad: bool = False, judged: bool = True) -> Got:
+        names, session = self.begin(q["start"]), self.session
+        if "rename" in q:
+            self._called({names.ids[key]: name for key, name in q["rename"].items()})
+        if "plant" in q:
+            session._by_hand({"lines": names.put(q["plant"])})
+            session.talk.new()
+        for step in names.put(q.get("before", [])):
+            session.put_right(session.held, session.last, {"say": step["say"], "right": {"edits": step["edits"], "said": step["said"]}})  # fmt: skip
+        first, last = q["here"]
+        words = names.put(q["say"][wording])
+        got = Got(q["id"], q["kind"], model, self.which, wording + 1, words, eyes=q.get("eyes", False))
+        kept = Kept(session.door, model, names.put(q.get("in_part", "")))
+        if isinstance(session.door, sessions.Recorded):
+            session.door.begin(words, names.put(q["bad" if bad else "right"]) if q["right"][0] else [])
+        talk = session.talk
+        full, talk._door = talk.rig, kept
+        talk.rig = _less(full, q.get("untold", []))
+        session.here = {"bars": [first, last], "at": first}
+        began = time.perf_counter()
+        try:
+            with looks(names.put(q.get("faults", []))) as got.looks:
+                turn, after = self._say(f"{MODELS.get(model, '')}{words}")
+        finally:
+            talk.rig, talk._door = full, session.door
+        got.asked, got.dollars, got.seconds = kept.asked, turn["dollars"], round(time.perf_counter() - began, 2)
+        got.answer, got.lines = judge.answer(turn), turn["lines"]
+        got.offered = [{"name": row["name"], "lines": row["lines"]} for row in turn["versions"]]
+        got.by_code = not kept.asked
+        got.helped = model == "deepseek" and openrouter.CAREFUL.name in turn["model"]
+        if not judged:
+            return got
+        may = [name for key in q.get("may", []) for name in names.each(key)]
+        got.strayed = [name for name in judge.changed(after.before, after.now) if name not in may]
+        got.why = [f"it changed {', '.join(got.strayed[:6])} too"] if got.strayed else []
+        got.why += judge.wrong(names.put(q["must"]), after)
+        got.verdict = "wrong" if got.why else "right"
+        if q.get("faults") and not got.why and not any(one["fault"] for one in got.looks):
+            got.verdict = "untested"
+        return got
+
+    def _say(self, words: str) -> tuple[Row, judge.After]:
+        """The card as it comes: of several versions none is taken."""
+        session = self.session
+        session.may()
+        session.ready()
+        was, here = session.held, session.here or {}
+        turn = asdict(session.talk.say(words, here=here))
+        return turn, judge.After(turn, session.song(was), session.song(), session.talk.run, (), here.get("bars", ()))
+
+
+def _less(rig: Any, untold: Sequence[str]) -> Any:
+    return replace(rig, daw_chat_tells=rig.daw_chat_tells - set(untold)) if untold else rig
+
+
+# ---- the report --------------------------------------------------------------------------------------------------------
+
+
+def table(held: Row, rows: Sequence[Got]) -> str:
+    """For each model a line a kind, and then what went wrong."""
+    out = list[str]()
+    for model in dict.fromkeys((row.model, row.names) for row in rows):
+        its = [row for row in rows if (row.model, row.names) == model]
+        out += [f"## {model[0]}, names of {'December 29' if model[1] == 'then' else 'now'}", "",
+                "| kind | right | in all wordings | nothing else changed | looked first | cents an answer | seconds |", "|---" * 7 + "|"]  # fmt: skip
+        for kind in [*dict.fromkeys(row.kind for row in its), ""]:
+            some = [row for row in its if kind in ("", row.kind)]
+            tried = [row for row in some if row.verdict != "untested"]
+            each = dict[str, list[bool]]()
+            for row in tried:
+                each.setdefault(row.id, []).append(row.verdict == "right")
+            needs = {q["id"] for q in held["questions"] if q.get("looks")}
+            should = [row for row in some if row.id in needs]
+            middle = sorted(row.seconds for row in some)[len(some) // 2]
+            out.append(f"| {held['kinds'].get(kind, '**All**')} | {sum(r.verdict == 'right' for r in tried)} of {len(tried)} | {sum(map(all, each.values()))} of {len(each)} "
+                       f"| {sum(not r.strayed for r in some)} of {len(some)} | {f'{sum(bool(r.looks) for r in should)} of {len(should)}' if should else ''} "
+                       f"| {100 * sum(r.dollars for r in some) / len(some):.2f} | {middle:.1f} |")  # fmt: skip
+        code, helped, eyes = sum(r.by_code for r in its), sum(r.helped for r in its), sum(r.eyes for r in its)
+        untested = sum(r.verdict == "untested" for r in its)
+        out += ["", f"{code} answered by the chat itself, with no model. {helped} put right by the stronger model. {untested} not tested, "
+                f"since the look that should fail was never taken. {eyes} have to be read, too: code can't settle them.", ""]  # fmt: skip
+    return "\n".join(out)
+
+
+def answers(held: Row, rows: Sequence[Got]) -> str:
+    """Each question with what the models answered, to be read."""
+    out = ["# The hard questions, and what was answered"]
+    for q in held["questions"]:
+        some = [row for row in rows if row.id == q["id"]]
+        if not some:
+            continue
+        out += ["", f"## {q['id']}", "", f"**A pass:** {q['pass']}" + (" *(Read these: code can't settle it.)*" if q.get("eyes") else "")]  # fmt: skip
+        for row in some:
+            took = "".join(f" It looked at: {json.dumps(one['look'], ensure_ascii=False)}." for one in row.looks)
+            offers = "".join(f" {one['name']}: {'; '.join(one['lines'])}." for one in row.offered)
+            out += ["", f"- **{row.model}**, \"{row.say}\"", f"  - {row.verdict}{': ' + '; '.join(row.why) if row.why else ''}",
+                    f"  - {' / '.join(row.answer.splitlines()) or '(nothing)'}{offers}{took}"]  # fmt: skip
+    return "\n".join(out) + "\n"
+
+
+def reading(held: Row) -> str:
+    """The questions for people, with the track names of December 29."""
+    name = lambda text: NAMED.sub(lambda m: ", ".join(held["tracks"][k] for k in (held["groups"][m[2]] if m[1] else [m[2]])) if m[2] in {**held["tracks"], **held["groups"]} else m[0], text)  # noqa: E731  # fmt: skip
+    out = ["# Hard questions for the chat", ""]
+    for kind, called in held["kinds"].items():
+        out += [f"## {called}", ""]
+        for q in (q for q in held["questions"] if q["kind"] == kind):
+            out += [f'**{q["id"]}**: "{name(q["say"][0])}"', ""]
+            if q.get("before"):
+                out += ["Before it: " + " / ".join(name(one["say"]) for one in q["before"]), ""]
+            out += [f"A pass: {q['pass']}", ""]
+    return "\n".join(out)
+
+
+def save(out: Path, held: Row, rows: Sequence[Got]) -> None:
+    """Everything of a run. What is sent again and again stands in a file of its own, and is named by its fingerprint."""
+    (out / "sent").mkdir(parents=True, exist_ok=True)
+
+    def once(text: str) -> str:
+        file = out / "sent" / f"{hashlib.sha256(text.encode()).hexdigest()[:12]}.txt"
+        if not file.exists():
+            file.write_text(text)
+        return file.name
+
+    told = list[Row]()
+    for row in rows:
+        one = asdict(row)
+        one["asked"] = [{**ask, "rules": once(ask["rules"]), "song": once(ask["song"])} for ask in one["asked"]]
+        told.append(one)
+    (out / "run.json").write_text(json.dumps(told, ensure_ascii=False, indent=1))
+    (out / "answers.md").write_text(answers(held, rows))
+    (out / "table.md").write_text(table(held, rows) + "\n")
+
+
+# ---- the cost ----------------------------------------------------------------------------------------------------------
+
+
+def tokens(text: str) -> int:
+    return round(len(text) / 3.2)
+
+
+def cost(rows: Sequence[Got], model: str) -> tuple[float, float]:
+    """Dollars for these questions, as they were asked with recorded answers: what is likely, and with nothing from a cache and
+    long thoughts. The rules and the song are mostly in the cache from the question before."""
+    read, write, cached, into = PRICES[model]
+    likely, much, held = 0.0, 0.0, set[str]()
+    for ask in (ask for row in rows for ask in row.asked):
+        front = ask["rules"] + ask["song"]
+        fixed, rest = tokens(front), tokens(" ".join(said for _who, said in ask["turns"]))
+        likely += fixed * (cached if front in held else into) + rest * read + (tokens(ask.get("answer", "")) + THINKS[model]) * write  # fmt: skip
+        much += (fixed * into + rest * read) * 1.5 + 4 * THINKS[model] * write
+        held.add(front)
+    return likely / 1e6, much / 1e6
+
+
+# ---- the command -------------------------------------------------------------------------------------------------------
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("what", choices=("read", "run", "plan"))
+    p.add_argument("--file", type=Path, default=SONG, help="the song in tones, for a run without --project")
+    p.add_argument("--project", help="the song itself, in a copy")
+    p.add_argument("--kinds", nargs="+", default=[], help="only these kinds")
+    p.add_argument("--only", nargs="+", default=[], metavar="ID", help="only these questions")
+    p.add_argument("--wordings", type=int, default=3, choices=(1, 2, 3), help="how many of the three")
+    p.add_argument("--times", type=int, default=1)
+    p.add_argument("--names", nargs="+", choices=("then", "now"), default=["then"], help="the tracks' names: of December 29, 2026, or as the song has them now")  # fmt: skip
+    p.add_argument("--ask", nargs="+", choices=tuple(MODELS), default=[], help="ask these models, which costs money")
+    p.add_argument("--bad", action="store_true", help="without --ask: the recorded wrong answers")
+    p.add_argument("--part", default="1/1", help="2/4: the second quarter of the questions, to run several at once")
+    p.add_argument("--most", type=float, default=0.10, help="dollars in all, at which it stops")
+    p.add_argument("--minutes", type=float, default=60.0, help="after which it asks nothing more")
+    p.add_argument("--quiet", type=float, default=5.0, help="minutes without a change by the person before it begins")
+    p.add_argument("--out", type=Path, help="a folder for everything that was sent and answered")
+    args = p.parse_args(argv)
+    held = json.loads(FILE.read_text())
+    if args.what == "read":
+        print(reading(held))
+        return 0
+    if args.what == "plan":
+        args.ask, args.bad = [], False
+    n, of = map(int, args.part.split("/"))
+    some, began, rows = picked(held, args.kinds, args.only)[n - 1 :: of], time.time(), list[Got]()
+    with sessions.a_folder() as folder, contextlib.ExitStack() as last:
+        try:
+            song, quiet = last.enter_context(sessions.a_song(args, folder, args.most))
+        except sessions.Stopped as why:
+            print(f"Stopped: {why}")
+            return 2
+        told(folder, args.most)
+
+        def may() -> None:
+            quiet()
+            if args.ask and chat.Spent().today() >= args.most:
+                raise sessions.Stopped(f"${args.most:g} is spent")
+            if time.time() - began > args.minutes * 60:
+                raise sessions.Stopped(f"{args.minutes:g} minutes are up")
+
+        first, asker = (song / PROJECT).read_bytes(), None
+        try:
+            for names in args.names:
+                (song / PROJECT).write_bytes(first)
+                door = openrouter.Door(_key()) if args.ask else sessions.Recorded()
+                asker = Asker(held, song, door, may, names)
+                for _time in range(args.times):
+                    for q in some:
+                        for wording in range(args.wordings if args.ask else 1):
+                            for model in args.ask or ["recorded"]:
+                                if names == "now" and asker.other(q):
+                                    continue  # a name that was misheard is another one now
+                                got = asker.ask(q, wording, model, args.bad, args.what == "run")
+                                rows.append(got)
+                                if args.what == "run":
+                                    print(f"{got.verdict:8} {got.model:8} {got.id:12} {got.say[:70]}{''.join(chr(10) + '           - ' + why for why in got.why)}", flush=True)  # fmt: skip
+        except sessions.Stopped as why:
+            print(f"\nStopped: {why}")
+        finally:
+            if asker:
+                asker.session.end()
+            if args.out and rows:
+                save(args.out, held, rows)
+    if args.what == "plan":
+        its, many = (
+            sum(bool(row.asked) for row in rows),
+            args.wordings * args.times * len(args.names),
+        )  # all as the first wording
+        print(
+            f"{len(rows)} questions, {its} of them for a model, asked {many} times each: {many * sum(len(row.asked) for row in rows)} requests"
+        )
+        for model in MODELS:
+            likely, much = cost([row for row in rows if row.kind == "puzzle" or model != "sonnet-long"], model)
+            print(
+                f"{model:11} about ${many * likely:.2f}, and ${many * much:.2f} if nothing is in the cache and it thinks long{' (the puzzles alone)' * (model == 'sonnet-long')}"
+            )
+        return 0
+    if rows:
+        print(f"\n{table(held, rows)}")
+    print(f"${sum(row.dollars for row in rows):.4f}, {time.time() - began:.0f} s in all")
+    return 0
+
+
+def told(folder: Path, most: float) -> None:
+    """The chat as it would be with the wider view and the looks (`daw_chat_tells`), and what the person allowed besides."""
+    import os
+
+    from zpkt.ableton_live import config
+
+    sessions.settings(folder, most)
+    os.environ["ZPKT_DAW_CHAT_TELLS"] = ",".join(sorted(config.rig().daw_chat_tells | set(TELLS)))
+    config.rig.cache_clear()
+
+
+def _key() -> Path:
+    from zpkt.ableton_live import config
+
+    return config.rig().daw_chat_key
+
+
+if __name__ == "__main__":
+    sys.exit(main())
