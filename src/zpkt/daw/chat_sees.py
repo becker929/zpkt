@@ -38,7 +38,11 @@ MOST_LOOKS = 4  # rounds of looking things up for one message
 LONG = 6000  # letters of what one look finds
 PITCHES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 
-ABOUT = """What a person says is about what they hear. "This", "here" and "that bass" mean what plays in the bars of THE PERSON HEARS.
+ABOUT = """THE PERSON HEARS tells you what they mean, and not where to edit. "This", "here" and "that bass" mean what plays in those bars.
+An edit is for the whole song, without "bars": "mute vocals and kick" mutes them everywhere, also where the person doesn't listen now. Give "bars"
+only when the message names bars or a part of the song, says "here", or goes on from an edit that had bars. Never take them from THE PERSON HEARS otherwise.
+A question is about the whole song too: "how many voices are there" counts muted ones as well. Only "now", "here" and "what do I hear" ask for those bars.
+Name the tracks in your answer. The person doesn't see this list, and a bus or a group is no track to them.
 What a track plays counts more than its name: a track called "Rim" may play the bass. When a name and what is played don't agree, go by what is played, and say so.
 Several tracks that play one thing together are layers of it: edit all of them.
 A track that is not heard now is listed too, with what is muted. "Unmute the kick" means the tracks that play it, and every bus that is muted on their way.

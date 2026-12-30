@@ -96,6 +96,7 @@ SESSION = "ZPKT_CHAT_SESSION"  # names the conversation for shadow mode's log (z
 CAREFUL = re.compile(r"\s*careful(?:ly)?\s*[:,]\s*", re.I)
 FIRST = re.compile(r"first, beats (?P<begin>[\d.]+) to (?P<end>[\d.]+) of (?P<name>.+?): (?P<file>.+) \(in [\d.]+ s")
 ALONE = re.compile(r": (?P<file>[^:]+\.wav)$")  # and what `zpkt daw render --track` says
+GATE = re.compile(r"\bgate\b|\bexpander\b", re.I)  # a device that may let nothing through
 ROUND = 8  # bars that a kind's versions play, where the edited tracks are heard for so long
 VERSION = re.compile(r"Main \[.*\]: (?P<file>.+\.wav)")  # what `zpkt daw render --variant` says
 LOOKED = r"(?:track|sounds|find|knobs|notes|measure|history)\b"  # how the head of a look's answer begins
@@ -441,6 +442,8 @@ class Chat:
         song = chat_words.told(state) + chat_sees.song(project, state, plays, tells)
         *earlier, (_who, now) = chat_words.question(message, self.book.conversation(), state)
         parts = chat_words.parts_of(message)
+        its = self._where(message, state) if "here" in tells and self._listens else (1, state["bars"])
+        now += chat_heard.also_asked(message, state, its)
         now += chat_sees.now(self._hears(state), state, plays, tells)
         now += (needs or self._needed(message, state)).forms(message, project, state)
         asked = [now] if len(parts) == 1 else [f"{now}\n\nYOUR PART: {part}" for part in parts]
@@ -620,8 +623,35 @@ class Chat:
         whole = whole or (what == "muted" and not chat_heard.HERE.search(turn.message))  # "list muted tracks"
         named = chat_words.SPAN.search(turn.message)
         bars = (1, song["bars"]) if whole and not named else self._where(turn.message, song)
-        turn.here, (turn.listed, turn.said) = True, chat_heard.answer(what, song, bars)
+        shut = self._shut(song, bars) if what == "heard" and bars != (1, song["bars"]) else []
+        turn.here, (turn.listed, turn.said) = True, chat_heard.answer(what, song, bars, shut)
         turn.seconds["answer"] = round(time.perf_counter() - began, 3)
+
+    def _shut(self, song: Row, bars: tuple[int, int]) -> list[str]:
+        """The tracks with a gate that lets nothing through in these bars. Only the sound tells that, so these are rendered alone."""
+        project, heard = self._load(), chat_ears.at(song, *bars)
+        names = [t["name"] for t in project.tracks if t["name"] in heard and any(d.get("on", True) and GATE.search(f"{d.get('tag', '')} {d['name']}") for d in t["devices"])]  # fmt: skip
+        if not names:
+            return []
+        with tempfile.TemporaryDirectory(prefix="zpkt-gate-") as folder:
+            _code, sounds = self._each_alone(names, bars, project, folder, lambda _line: None)
+        return [n for n, s in sounds.items() if s and float(np.abs(s[0]).max(initial=0.0)) < chat_ears.FAINT]
+
+    def _each_alone(self, names: Sequence[str], bars: tuple[int, int], project: Project, folder: str, hears: Hears) -> tuple[int, dict[str, Any]]:  # fmt: skip
+        """The sound of each of these tracks alone in these bars, or None where there is none."""
+        found = dict[str, str]()
+
+        def names_its_file(line: str) -> None:
+            hears(line)
+            if (name := max((n for n in names if line.startswith(f"{n}: ")), key=len, default="")) and (
+                file := ALONE.search(line)
+            ):
+                found[name] = file["file"]
+
+        begin, end, _beat = self._span(bars, project, stays=True)
+        code = self.run(["render", str(self.dir), "--rest", *(f"--track={n}" for n in names),
+                         "--start", f"{begin:g}", "--end", f"{end:g}", "--into", folder], names_its_file)  # fmt: skip
+        return code, {name: _cut(found.get(name, ""), 0.0, None, project.tempo) for name in names}
 
     def _solo(self, turn: Turn, song: Row, tell: Tell, began: float) -> None:
         """Tracks alone, each for itself, in the bars that the person hears. The song stays as it is."""
@@ -637,23 +667,18 @@ class Chat:
         begin, end, _beat = self._span(here, project, stays=True)
         self._get_old()
         was = turn.song_before = self._old_sound()
-        found, without = dict[str, str](), list[Row]()
+        sounds, without = dict[str, Any](), list[Row]()
 
         def hears(line: str) -> None:
             if row := chat_ears.gone(line):
                 without.append(row)
-            if (name := max((n for n in names if line.startswith(f"{n}: ")), key=len, default="")) and (
-                file := ALONE.search(line)
-            ):
-                found[name] = file["file"]
 
         with tempfile.TemporaryDirectory(prefix="zpkt-solo-") as folder:
             code = 0
             for at in dict.fromkeys(place for _name, place in each):
-                a, b, _beat = self._span(at, project, stays=True)
-                code |= self.run(["render", str(self.dir), "--rest", *(f"--track={n}" for n, place in each if place == at),
-                                  "--start", f"{a:g}", "--end", f"{b:g}", "--into", folder], hears)  # fmt: skip
-            sounds = {name: _cut(found.get(name, ""), 0.0, None, project.tempo) for name in names}
+                bad, some = self._each_alone([n for n, place in each if place == at], at, project, folder, hears)
+                code, sounds = code | bad, sounds | some
+        sounds = {name: sounds[name] for name in names}
         heard = {n: s for n, s in sounds.items() if s and len(s[0]) and float(np.abs(s[0]).max()) >= chat_ears.FAINT}
         self._goes_without(turn, without, set(names))
         if code or not heard:
@@ -727,7 +752,8 @@ class Chat:
             wrote, said, wrong, seen = self._read(texts, project, needs)
         meant, far = chat_words.readings(texts), list[Row]()
         texts = meant[0][1]
-        if several and len(meant) > 1 and not chat_checks.of_all(turn.message):
+        one = chat_checks.of_all(turn.message) or chat_checks.kinds_muted(turn.message, self._state(project))
+        if several and len(meant) > 1 and not one:
             offered, best, far = self._meanings(turn, meant, project, needs)
             if offered:
                 return [], offered
@@ -753,7 +779,9 @@ class Chat:
         wrote = self._as_said(turn.message, wrote, project)
         if off := chat_checks.all_on(turn.message, project, [edit for _raw, edit in wrote]):
             wrote, said = [*wrote, *(({"do": "unmute", "tracks": "all"}, edit) for edit in off)], ""
-        if missing := self._all_off(turn.message, project, [edit for _raw, edit in wrote]):
+        if missing := self._all_off(turn.message, project, [edit for _raw, edit in wrote]) or self._all_of_them(
+            turn.message, project, [edit for _raw, edit in wrote]
+        ):
             wrote, said = [*wrote, *(({"do": "mute", "tracks": "all"}, edit) for edit in missing)], ""
         wrote, alone = self._left_alone(turn, wrote, project)
         edits = [edit for _raw, edit in wrote]
@@ -826,8 +854,19 @@ class Chat:
             return chat_checks.all_off(message, self._state(project), now, edits)
         return []
 
+    def _all_of_them(self, message: str, project: Project, edits: list[Row]) -> list[Row]:
+        with contextlib.suppress(ProjectError):
+            now = chat_words.state(chat_words.tried(project, edits)[0])
+            return chat_checks.all_of_them(message, self._state(project), now, edits)
+        return []
+
     def _as_said(self, message: str, wrote: Sequence[tuple[Row, Row]], project: Project) -> list[tuple[Row, Row]]:
         song = chat_checks.song_of(self._state(project))
+        if "here" in self.rig.daw_chat_tells:
+            edits = chat_checks.not_only_here(song, message, [edit for _raw, edit in wrote], self._listens, self.book.conversation())  # fmt: skip
+            if edits != [edit for _raw, edit in wrote]:  # two of them may be the same now
+                pairs = zip(wrote, edits, strict=True)
+                wrote = [(raw if edit == was else edit, edit) for n, ((raw, was), edit) in enumerate(pairs) if edit not in edits[:n]]  # fmt: skip
         edits = chat_checks.as_said(song, message, [edit for _raw, edit in wrote])
         out = [(raw if edit == was else edit, edit) for (raw, was), edit in zip(wrote, edits, strict=True)]
         try:

@@ -158,6 +158,7 @@ def main() -> int:
     p.add_argument("--spent", type=float, default=0.0, help="dollars of --most that an earlier run took")
     p.add_argument("--tmp", type=Path, help="where it works. Without it: beside the person's song, on its disk")
     p.add_argument("--times", type=int, default=2)
+    p.add_argument("--no-goals", action="store_true", help="only the replays, for a small test")
     p.add_argument("--minutes", type=float, default=50.0, help="after which no new run begins")
     p.add_argument(
         "--quiet", type=float, default=5.0, help="minutes without a change by the person before a run begins"
@@ -180,8 +181,8 @@ def main() -> int:
     rows = dict[str, list[tuple[Any, Any, float]]]()
     stop, broken = "", False
     for n, size in ((n, size) for n in range(args.times) for size in fits):
-        got, cost = list[Any](), 0.0
-        for what in ("replay", "goals"):
+        got, cost = dict[str, Any](), 0.0
+        for what in ("replay", "goals")[: 1 if args.no_goals else 2]:
             if args.most - spent < LEFT:
                 stop = f"${spent:.2f} is spent"
             elif time.time() - began > 60 * args.minutes:
@@ -190,12 +191,12 @@ def main() -> int:
                 break
             stop, one, told = run(what, size, args, base, args.most - spent, args.out / f"{size}-{what}-{n + 1}.json")
             spent, cost = spent + one, cost + one
-            got.append(told)
             if stop:
                 broken = stop.startswith("a run ended")
                 break
-        if len(got) == 2 and not stop:
-            rows.setdefault(size, []).append((got[0], got[1], cost))
+            got[what] = told
+        if "replay" in got:  # also where no time was left for its goals
+            rows.setdefault(size, []).append((got["replay"], got.get("goals", []), cost))
         if stop:
             print(f"\nStopped: {stop}")
             break
