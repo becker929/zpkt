@@ -59,7 +59,7 @@ use crate::offline::{self, Server};
 use crate::openrouter::{self, CAREFUL, Door, Failed, Mind, QUICK};
 use crate::sound::{Sound, cut};
 use crate::words::{self, Meaning, Said, in_plain, rows, track_of, tried};
-use crate::{Wrong, checks, ears, heard, hears, order, play, solo, tracks};
+use crate::{Wrong, beats, checks, ears, heard, hears, order, play, solo, tracks};
 
 /// Earlier messages that go along.
 const BEFORE: usize = 8;
@@ -78,6 +78,7 @@ const USUAL: usize = 3;
 /// The names of the song as it was, beside versions and beside a clear edit.
 pub const OLD: [&str; 2] = ["now", "before"];
 const PROJECT: &str = "project.json";
+const UNDONE: &str = "no edit was made for this part, and the model didn't say why";
 /// How often the model may ask something of the song before it answers.
 const MOST_LOOKS: usize = 4;
 /// A sound that is as good as none (-60 dB).
@@ -544,10 +545,13 @@ impl<W: Into<Wrong>> From<W> for Stop {
 }
 
 /// An edit that could not be made.
+#[derive(Default)]
 struct Bad {
     edit: String,
     why: String,
     never: bool,
+    /// The model said nothing of it (`undone`).
+    silent: bool,
 }
 
 impl Bad {
@@ -735,7 +739,18 @@ impl Chat {
         let mut state = words::state(project);
         let bars = state.get("bars").and_then(Value::as_i64).unwrap_or(1);
         state.insert("sections".into(), self.book.parts_named(bars).into());
+        let lately = self.before(&state).iter().rev().map(|turn| rows(turn, "edits")).find(|edits| !edits.is_empty());
+        let lately = once(lately.iter().flatten().map(|edit| track_of(edit).to_owned()));
+        let moved: Vec<Row> = self.book.turns().into_iter().filter(stands).collect();
+        let moved = beats::last_moved(&moved).map(|moved| tracks::with_names_of_now(&[moved], &state));
+        state.insert("lately".into(), json!(lately)); // for "those clips" (`crate::beats`)
+        state.insert("moved".into(), moved.map_or(Value::Null, |moved| json!(moved[0])));
         state
+    }
+
+    /// The conversation so far, with each track by the name that it has now.
+    fn before(&self, state: &Row) -> Vec<Row> {
+        tracks::with_names_of_now(&self.book.conversation(), state)
     }
 
     /// The kinds of edits beside the plain ones that this message needs, mostly none.
@@ -745,8 +760,10 @@ impl Chat {
 
     /// What is asked: the song, and the messages of each question that this message becomes.
     fn question(&self, message: &str, project: &Project, state: &Row, needs: &Needed) -> (String, Vec<Vec<Said>>) {
-        let before = self.book.conversation();
+        let before = self.before(state);
         let (earlier, mut now) = words::question(message, &before, state, &self.rig.daw_chat_tells);
+        let bars = state.get("bars").and_then(Value::as_i64).unwrap_or(1);
+        now += &heard::also_asked(message, state, (1, bars));
         now += &needs.forms(message, project, state, &before);
         let parts = words::parts_of(message);
         let asked = match parts.as_slice() {
@@ -831,8 +848,7 @@ impl Chat {
         let state = self.state(&self.load()?);
         self.in_names(turn, &state)?;
         if let Some(what) = heard::wanted(&turn.message, &self.book.conversation()) {
-            self.who(turn, what, &state, began);
-            return Ok(());
+            return Ok(self.who(turn, what, &state, began)?);
         }
         if let Some(place) = play::wanted(&turn.message, &state) {
             return Ok(self.play(turn, place, began)?);
@@ -966,19 +982,64 @@ impl Chat {
     }
 
     /// Which tracks are heard, or are not, without a model.
-    fn who(&self, turn: &mut Turn, what: heard::Asks, song: &Row, began: Instant) {
+    fn who(&self, turn: &mut Turn, what: heard::Asks, song: &Row, began: Instant) -> Result<(), Wrong> {
         let somewhere = || locked(&self.listens).bars.is_some() || !self.book.turns().is_empty();
         let whole = rx!(r"(?i)\bsong\b").has(&turn.message)
             || !somewhere()
             || (what == heard::Asks::Muted && !heard::is_here(&turn.message)); // "list muted tracks"
-        let bars = if whole && !words::span().has(&turn.message) {
-            (1, song.get("bars").and_then(Value::as_i64).unwrap_or(1))
-        } else {
-            self.place(&turn.message, song)
-        };
+        let all = (1, song.get("bars").and_then(Value::as_i64).unwrap_or(1));
+        let bars = if whole && !words::span().has(&turn.message) { all } else { self.place(&turn.message, song) };
+        let shut = if what == heard::Asks::Heard && bars != all { self.shut(song, bars)? } else { vec![] };
         turn.here = true;
-        (turn.listed, turn.said) = heard::answer(what, song, bars);
+        (turn.listed, turn.said) = heard::answer(what, song, bars, &shut);
         turn.took("answer", began);
+        Ok(())
+    }
+
+    /// The tracks with a gate that lets nothing through in these bars. Only the sound tells that, so these are rendered alone.
+    fn shut(&self, song: &Row, bars: (i64, i64)) -> Result<Vec<String>, Wrong> {
+        let (project, heard) = (self.load()?, ears::at(song, bars.0, bars.1));
+        let gate = rx!(r"(?i)\bgate\b|\bexpander\b"); // a device that may let nothing through
+        let gated = |d: &Value| {
+            d.get("on").is_none_or(py::truthy) && gate.has(&format!("{} {}", text(d, "tag"), text(d, "name")))
+        };
+        let fits =
+            |t: &&Value| heard.iter().any(|name| name == text(t, "name")) && list(t, "devices").iter().any(gated);
+        let names: Vec<String> = project.tracks().iter().filter(fits).map(|t| text(t, "name").to_owned()).collect();
+        if names.is_empty() {
+            return Ok(vec![]);
+        }
+        let (_, sounds) = self.each_alone(&names, bars, &project, &mut |_| ())?;
+        Ok(sounds.into_iter().filter(|(_, sound)| sound.peak() < FAINT).map(|(name, _)| name).collect())
+    }
+
+    /// The code of the render, and the sound of each of these tracks alone in these bars, where there is one.
+    fn each_alone(
+        &self,
+        names: &[String],
+        bars: (i64, i64),
+        project: &Project,
+        hears: &mut dyn FnMut(&str),
+    ) -> Result<(i32, Vec<(String, Sound)>), Wrong> {
+        let folder = std::env::temp_dir().join(format!("zpkt-solo-{}-{}", std::process::id(), clock::now()));
+        files::folder(&folder)?;
+        let (begin, end, _) = span(bars, project, 4, true);
+        let mut argv: Vec<String> = ["render", &self.dir.to_string_lossy(), "--rest"].map(str::to_owned).into();
+        argv.extend(names.iter().map(|name| format!("--track={name}")));
+        argv.extend(["--start".into(), py::g(begin), "--end".into(), py::g(end), "--into".into()]);
+        argv.push(folder.to_string_lossy().into_owned());
+        let mut found = HashMap::<&String, String>::new();
+        let code = self.run(&argv, &mut |line| {
+            hears(line);
+            let its = names.iter().filter(|name| line.starts_with(&format!("{name}: ")));
+            if let Some((name, file)) = its.max_by_key(|name| name.chars().count()).zip(solo::file_line().find(line)) {
+                found.insert(name, file.name("file").unwrap_or_default().to_owned());
+            }
+        });
+        let sound = |name: &String| cut(found.get(name).map_or("", String::as_str), 0.0, None, project.tempo());
+        let sounds = names.iter().filter_map(|name| Some((name.clone(), sound(name)?))).collect();
+        let _ = std::fs::remove_dir_all(&folder); // a file more in a folder that is emptied anyway
+        Ok((code, sounds))
     }
 
     /// Tracks alone, each for itself, in the bars that the person hears. The song stays as it is.
@@ -1008,30 +1069,18 @@ impl Chat {
                 places.push(*place);
             }
         }
-        let (mut found, mut without, mut failed) = (HashMap::<String, String>::new(), Vec::new(), false);
-        let folder = std::env::temp_dir().join(format!("zpkt-solo-{}-{}", std::process::id(), clock::now()));
-        files::folder(&folder)?;
+        let (mut heard, mut without, mut failed) = (HashMap::<String, Sound>::new(), Vec::new(), false);
         for place in places {
-            let (from, to, _) = span(place, &project, 4, true);
-            let mut argv: Vec<String> = ["render", &self.dir.to_string_lossy(), "--rest"].map(str::to_owned).into();
-            argv.extend(each.iter().filter(|(_, own)| *own == place).map(|(name, _)| format!("--track={name}")));
-            argv.extend(["--start".into(), py::g(from), "--end".into(), py::g(to), "--into".into()]);
-            argv.push(folder.to_string_lossy().into_owned());
-            let code = self.run(&argv, &mut |line| {
-                without.extend(ears::gone(line));
-                let names = each.iter().map(|(name, _)| name).filter(|name| line.starts_with(&format!("{name}: ")));
-                let name = names.max_by_key(|name| name.chars().count());
-                if let Some((name, file)) = name.zip(solo::file_line().find(line)) {
-                    found.insert(name.clone(), file.name("file").unwrap_or_default().to_owned());
-                }
-            });
+            let names: Vec<String> =
+                each.iter().filter(|(_, own)| *own == place).map(|(name, _)| name.clone()).collect();
+            let (code, some) =
+                self.each_alone(&names, place, &project, &mut |line| without.extend(ears::gone(line)))?;
+            heard.extend(some);
             failed = failed || code != 0;
         }
         let tempo = project.tempo();
-        let sound = |name: &String| cut(found.get(name).map_or("", String::as_str), 0.0, None, tempo);
         let mut sounds: Vec<(&String, (i64, i64), Sound)> =
-            each.iter().filter_map(|(name, place)| Some((name, *place, sound(name)?))).collect();
-        let _ = std::fs::remove_dir_all(&folder); // a file more in a folder that is emptied anyway
+            each.iter().filter_map(|(name, place)| Some((name, *place, heard.remove(name)?))).collect();
         sounds.retain(|(_, _, sound)| sound.peak() >= FAINT);
         self.goes_without(turn, &without, &each.iter().map(|(name, _)| name.clone()).collect());
         if failed || sounds.is_empty() {
@@ -1136,9 +1185,10 @@ impl Chat {
             texts = self.ask(turn, minds, &song, std::slice::from_ref(&asked))?;
             read = self.read(&texts, project, needs, vec![]);
         }
-        let (meant, mut far) = (words::readings(&texts), Vec::new());
+        let (meant, mut far) = (needs.readings(&turn.message, words::readings(&texts)), Vec::new());
         texts.clone_from(&meant[0].1);
-        if several && meant.len() > 1 && !checks::of_all(&turn.message) {
+        let one = checks::of_all(&turn.message) || !checks::kinds_muted(&turn.message, state).is_empty();
+        if several && meant.len() > 1 && !one {
             let (offered, best, away) = self.meanings(turn, &meant, asking)?;
             if !offered.is_empty() {
                 return Ok((vec![], offered));
@@ -1149,9 +1199,17 @@ impl Chat {
                 read = self.read(&texts, project, needs, vec![]);
             }
         }
+        if !read.made.is_empty() && read.said.is_empty() && read.wrong.is_empty() {
+            // half a message, dropped in silence. Unless there is a reason, which the person gets
+            let edits: Vec<Edit> = read.made.iter().map(|(_, edit)| edit.clone()).collect();
+            if left_out(&turn.message, &edits, "", &[], state).iter().all(|row| row["why"] == UNDONE) {
+                read.wrong = undone(&turn.message, &edits, state);
+            }
+        }
         if read.wrong.iter().any(|bad| !bad.never) && is_quick(minds) {
             self.again(turn, &mut read, &texts, asking, &song, asked)?; // the stronger one puts it right, once
         }
+        read.wrong.retain(|bad| !bad.silent); // `left_out` looks once more, at all that is made
         let mut made = as_said(&turn.message, std::mem::take(&mut read.made), project, state);
         let edits = |made: &[(Edit, Edit)]| made.iter().map(|(_, edit)| edit.clone()).collect::<Vec<_>>();
         let on = checks::all_on(&turn.message, project, &edits(&made));
@@ -1280,7 +1338,10 @@ impl Chat {
         };
         let edits: Vec<Edit> = read.made.iter().map(|(_, edit)| edit.clone()).collect();
         let (now, ahead) = tried(asking.project, &edits)?;
-        let new = self.read(&more, &now, asking.needs, ahead);
+        let mut new = self.read(&more, &now, asking.needs, ahead);
+        if read.wrong[0].silent {
+            new.made.retain(|(_, edit)| !edits.iter().any(|made| same(edit, made))); // it may send those again
+        }
         if !new.said.is_empty() {
             read.said = new.said;
         }
@@ -1365,14 +1426,10 @@ impl Chat {
         let (message, one_of) = asked;
         let into: HashMap<String, String> =
             words::tracks(state).iter().map(|t| (text(t, "name").to_owned(), text(t, "into").to_owned())).collect();
-        // a new track has a name of its own, and nobody has to say where an edit of another kind begins to sound
+        // a new track has a name of its own
         let known: Vec<usize> = (0..made.len()).filter(|n| into.contains_key(track_of(&made[*n].1))).collect();
         let plain = |(raw, edit): &(Edit, Edit)| {
-            let mut edit = edit.clone();
-            if kinds::of(&edit).is_some() {
-                edit.shift_remove("goal");
-            }
-            (raw.clone(), edit)
+            (raw.clone(), kinds::of(edit).map_or_else(|| edit.clone(), |kind| kind.checked(raw, edit)))
         };
         let some: Vec<(Edit, Edit)> = known.iter().map(|n| plain(&made[*n])).collect();
         let mut song = checks::song_of(state);
@@ -1403,7 +1460,7 @@ impl Chat {
         for text in &words::readings(texts)[0].1 {
             let (found, own, broken) = words::read(text);
             said.extend(Some(own).filter(|own| !own.is_empty()));
-            let unread = |edit| Bad { edit, why: "this could not be read".into(), never: false };
+            let unread = |edit| Bad { edit, why: "this could not be read".into(), ..Bad::default() };
             out.wrong.extend(broken.into_iter().map(unread));
             for raw in found {
                 let kind = needs.takes(&raw);
@@ -1418,7 +1475,7 @@ impl Chat {
                 };
                 let some = some.unwrap_or_else(|why| {
                     let edit = py::first(&py::dumps(&Value::Object(raw.clone())), 300).to_owned();
-                    out.wrong.push(Bad { edit, why: why.why, never: why.never });
+                    out.wrong.push(Bad { edit, why: why.why, never: why.never, silent: false });
                     vec![]
                 });
                 let long = now.end_beat();
@@ -1435,7 +1492,7 @@ impl Chat {
                         Err(why) => {
                             let plain = py::dumps(&Value::Object(words::plainly(&edit)));
                             let edit = py::first(&plain, 300).to_owned();
-                            out.wrong.push(Bad { edit, why: why.why, never: why.never });
+                            out.wrong.push(Bad { edit, why: why.why, never: why.never, silent: false });
                         }
                     }
                 }
@@ -2262,7 +2319,17 @@ fn left_out(message: &str, edits: &[Edit], said: &str, wrong: &[Bad], state: &Ro
             out.push(doubt(name, "this song has no such track".into()));
         }
     }
+    if !edits.is_empty() && said.is_empty() && out.is_empty() {
+        out.extend(undone(message, edits, state).into_iter().map(|bad| doubt(bad.edit, UNDONE.into())));
+    }
     out
+}
+
+/// The parts of a message that no edit does, though the model said nothing of them.
+fn undone(message: &str, edits: &[Edit], state: &Row) -> Vec<Bad> {
+    let why = "you sent no edit for this part of the message, and no word about it. Send its edits, or say in one sentence why not";
+    let parts = checks::undone(&checks::song_of(state), message, edits);
+    parts.into_iter().map(|edit| Bad { edit, why: why.into(), never: false, silent: true }).collect()
 }
 
 fn version(name: &str, edits: &[Edit], asking: &Asking, doubts: &[Row]) -> Result<Row, Wrong> {
@@ -2281,14 +2348,16 @@ fn that_change<'a>(edits: impl IntoIterator<Item = &'a Edit>) -> Vec<Edit> {
     edits.into_iter().filter(|edit| !nothing(edit)).cloned().collect()
 }
 
-/// The mutes that "mute all tracks" still misses.
+/// The mutes that "mute all tracks" still misses, or "mute vocals and kick".
 fn all_off(message: &str, project: &Project, state: &Row, edits: &[Edit]) -> Vec<Edit> {
-    if !checks::mutes_all(message) {
+    let all = checks::mutes_all(message);
+    if !all && checks::kinds_muted(message, state).is_empty() {
         return vec![];
     }
-    tried(project, edits)
-        .map(|(now, _)| checks::all_off(message, state, &words::state(&now), edits))
-        .unwrap_or_default()
+    let Ok((now, _)) = tried(project, edits) else { return vec![] };
+    let now = words::state(&now);
+    let missing = if all { checks::all_off(message, state, &now, edits) } else { vec![] };
+    if missing.is_empty() { checks::all_of_a_kind(message, state, &now, edits) } else { missing }
 }
 
 /// The last bar of a song.

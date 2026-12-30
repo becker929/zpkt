@@ -10,6 +10,7 @@
 //! Each does what the Python module of its name does (`zpkt.daw.chat`, `chat_words`, `chat_checks` and so on).
 
 pub mod arrange;
+pub mod beats;
 pub mod chat;
 pub mod checks;
 pub mod cli;

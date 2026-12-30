@@ -69,18 +69,12 @@ pub fn wanted(message: &str, before: &[Row]) -> Option<Asks> {
     Some(if is_muted { Asks::Muted } else { Asks::Heard })
 }
 
-/// The tracks, and the answer.
-pub fn answer(what: Asks, song: &Row, bars: Bars) -> (Vec<String>, String) {
+/// The tracks, and the answer. `shut`: they have clips there, but no sound comes through their gate.
+pub fn answer(what: Asks, song: &Row, bars: Bars, shut: &[String]) -> (Vec<String>, String) {
     let (first, last) = bars;
     let all: Vec<&Value> = tracks(song).iter().filter(|t| truthy(get(t, "plays"))).collect();
     let whole = song.get("bars").and_then(Value::as_i64).unwrap_or(1);
-    let place = if bars == (1, whole) {
-        "in the song".to_owned()
-    } else if first == last {
-        format!("in bar {first}")
-    } else {
-        format!("in bars {first} to {last}")
-    };
+    let place = if first == last && bars != (1, whole) { format!("in bar {first}") } else { place(song, bars) };
     let names = |some: &[&Value]| some.iter().map(|t| text(t, "name").to_owned()).collect::<Vec<_>>();
     if what == Asks::Muted {
         let some: Vec<&Value> = all.into_iter().filter(|t| !silent(t, first, last).is_empty()).collect();
@@ -90,10 +84,9 @@ pub fn answer(what: Asks, song: &Row, bars: Bars) -> (Vec<String>, String) {
         let told: Vec<String> = some.iter().map(|t| format!("{} ({})", text(t, "name"), why(t, first, last))).collect();
         return (names(&some), format!("{} silent {place}, though there are clips: {}.", count(&some), listed(&told)));
     }
-    let some: Vec<&Value> = all.into_iter().filter(|t| ears::within(get(t, "heard"), first, last)).collect();
-    if some.is_empty() {
-        return (vec![], format!("Nothing is heard {place}."));
-    }
+    let sounds =
+        |t: &&Value| ears::within(get(t, "heard"), first, last) && !shut.iter().any(|name| name == text(t, "name"));
+    let some: Vec<&Value> = all.into_iter().filter(sounds).collect();
     let told = |t: &&Value| {
         let its = pairs(get(t, "heard")).into_iter().filter(|(a, b)| *a <= last && first <= *b);
         let its: Vec<Bars> = its.map(|(a, b)| (a.max(first), b.min(last))).collect();
@@ -101,7 +94,33 @@ pub fn answer(what: Asks, song: &Row, bars: Bars) -> (Vec<String>, String) {
         format!("{}{own}", text(t, "name"))
     };
     let told: Vec<String> = some.iter().map(told).collect();
-    (names(&some), format!("{} heard {place}: {}.", count(&some), listed(&told)))
+    let mut said = match told.as_slice() {
+        [] => format!("Nothing is heard {place}."),
+        told => format!("{} heard {place}: {}.", count(&some), listed(told)),
+    };
+    for name in shut {
+        said += &format!(" {name} has clips there, but its gate lets nothing through.");
+    }
+    (names(&some), said)
+}
+
+fn place(song: &Row, (first, last): Bars) -> String {
+    let whole = song.get("bars").and_then(Value::as_i64).unwrap_or(1);
+    if (first, last) == (1, whole) { "in the song".into() } else { format!("in bars {first} to {last}") }
+}
+
+/// What the song knows, for a message with such a question and something else: "What is audible? How many tracks have a kick?" A
+/// model named the buses too. It is told only what stands in its list of tracks already.
+pub fn also_asked(message: &str, song: &Row, bars: Bars) -> String {
+    let split = rx!(r"(?<=[?!.;])\s+").sub(message.trim(), |_| "\n\n".into());
+    let parts: Vec<&str> = split.split("\n\n").filter(|part| !part.is_empty()).collect();
+    if parts.len() < 2 || !parts.iter().any(|part| wanted(part, &[]) == Some(Asks::Heard)) {
+        return String::new();
+    }
+    let names = ears::at(song, bars.0, bars.1);
+    let names = if names.is_empty() { "nothing".to_owned() } else { names.join(", ") };
+    let place = place(song, bars);
+    format!("\n(Heard {place}, without buses and groups, which are no tracks of their own: {names}.)")
 }
 
 /// "9 to 12, 20".

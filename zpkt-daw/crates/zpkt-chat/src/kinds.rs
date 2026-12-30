@@ -16,7 +16,8 @@ use zpkt_words::{Project, Row, py};
 
 use crate::openrouter::{CAREFUL, Mind, QUICK};
 use crate::sound::Sound;
-use crate::{Wrong, arrange, knobs, punch, tracks};
+use crate::words::{self, Meaning};
+use crate::{Wrong, arrange, beats, knobs, punch, tracks};
 
 const MORE: &str = "For this message there are more edits than those above. The same rules hold for them.";
 
@@ -47,6 +48,10 @@ pub trait Kind: Sync {
     fn careful(&self) -> bool {
         false
     }
+    /// Does the model need to know where the clips begin and end?
+    fn clips(&self) -> bool {
+        false
+    }
     /// Does this message need it? By words alone, and rather no. `song`: `words::state`. `before`: earlier turns.
     fn wanted(&self, message: &str, song: &Row, before: &[Row]) -> bool;
     /// How the model writes these edits, and what it has to know for that. Only this and a `Look` leave the machine.
@@ -65,6 +70,16 @@ pub trait Kind: Sync {
     /// Why the message doesn't say so, or "". Place, bars and names of tracks are held against it already.
     fn doubt(&self, _message: &str, _raw: &Edit, _edit: &Edit, _project: &Project) -> String {
         String::new()
+    }
+    /// The edit as `crate::checks` holds it against the message. "placed": the kind looks at the place itself.
+    fn checked(&self, _raw: &Edit, edit: &Edit) -> Edit {
+        let mut edit = edit.clone();
+        edit.shift_remove("goal"); // nobody has to say where it begins to sound
+        edit
+    }
+    /// The meanings of a message (`words::readings`), for a kind that knows better which ones there are.
+    fn readings(&self, _message: &str, meant: Vec<Meaning>) -> Vec<Meaning> {
+        meant
     }
     /// What the person has to say yes to before it is made, or "". For what they would miss.
     fn asks(&self, _edit: &Edit, _project: &Project) -> String {
@@ -90,7 +105,7 @@ pub trait Kind: Sync {
 
 /// All kinds there are.
 pub fn every() -> &'static [&'static dyn Kind] {
-    &[&arrange::Arrange, &punch::Punch, &knobs::Knobs, &tracks::Tracks]
+    &[&arrange::Arrange, &punch::Punch, &knobs::Knobs, &tracks::Tracks, &beats::Beats]
 }
 
 /// The kind that an edit is of, None for the plain ones.
@@ -120,7 +135,13 @@ impl Needed {
         }
         let own = |kind: &&dyn Kind| format!("\n{}", kind.forms(message, project, song, before));
         let each: String = self.told.iter().map(own).collect();
-        format!("\n\n{MORE}{each}")
+        let clips = self.told.iter().any(|kind| kind.clips()).then(|| words::clips_of(message, project, song));
+        let clips = clips.filter(|clips| !clips.is_empty()).map_or_else(String::new, |clips| format!("\n{clips}"));
+        format!("\n\n{MORE}{each}{clips}")
+    }
+
+    pub fn readings(&self, message: &str, meant: Vec<Meaning>) -> Vec<Meaning> {
+        self.told.iter().fold(meant, |meant, kind| kind.readings(message, meant))
     }
 
     pub fn ways(&self, message: &str, song: &Row) -> Vec<String> {

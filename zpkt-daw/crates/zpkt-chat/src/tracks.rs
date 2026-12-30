@@ -14,7 +14,7 @@
 //! **The answer says what went**, and which plug-ins were nowhere else. `undo` brings all of it back.
 //! **A track that got another name still answers to the old one** (`now_called`), where that can mean nothing else.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 use zpkt_base::project::{get, id, list, text, truthy, yes};
@@ -246,6 +246,66 @@ pub fn now_called(message: &str, song: &Row) -> String {
     let new = |low: String| old.iter().find(|(name, _)| *name == low).map(|(_, new)| (*new).to_owned());
     Rx::new(format!(r"(?i)(?<!\w)(?:{some})(?!\w)"))
         .sub(message, |found| new(found.all().to_lowercase()).unwrap_or_else(|| found.all().to_owned()))
+}
+
+/// Earlier messages and their edits, with the names that the tracks have now. The model goes on from them, and once it edited a
+/// track by a name that was gone (December 29, 2026).
+pub fn with_names_of_now(turns: &[Row], song: &Row) -> Vec<Row> {
+    type Names = HashMap<String, String>;
+    let now: HashSet<&str> = tracks(song).iter().map(|t| text(t, "name")).collect();
+    let was = tracks(song).iter().filter(|t| !text(t, "was").is_empty() && !now.contains(text(t, "was")));
+    let was: Names = was.map(|t| (text(t, "was").to_owned(), text(t, "name").to_owned())).collect();
+    let renamed = |edits: Vec<Edit>, names: &Names| -> Value {
+        let one = |mut edit: Edit| {
+            if !WHOLE.contains(&do_of(&edit)) {
+                for field in ["track", "of", "return", "into"] {
+                    let new = edit.get(field).and_then(Value::as_str).and_then(|old| names.get(old));
+                    if let Some(new) = new.cloned() {
+                        edit.insert(field.into(), new.into());
+                    }
+                }
+            }
+            edit
+        };
+        json!(edits.into_iter().map(one).collect::<Vec<_>>())
+    };
+    let mut out = Vec::new();
+    for (at, turn) in turns.iter().enumerate() {
+        let mut names = was.clone();
+        for edit in turns[at + 1..].iter().flat_map(|later| rows(later, "edits")) {
+            if do_of(&edit) != "rename" {
+                continue;
+            }
+            let given = edit.get("names").and_then(Value::as_object).into_iter().flatten();
+            let given: Names = given.map(|(old, new)| (old.clone(), py::text_of(new))).collect();
+            for new in names.values_mut() {
+                if let Some(newer) = given.get(new) {
+                    *new = newer.clone();
+                }
+            }
+            for (old, new) in given {
+                names.entry(old).or_insert(new);
+            }
+        }
+        names.retain(|old, new| !now.contains(old.as_str()) && now.contains(new.as_str()));
+        let mut row = turn.clone();
+        if !names.is_empty() {
+            row.insert("edits".into(), renamed(rows(turn, "edits"), &names));
+            if py::yes(turn, "message") {
+                row.insert("message".into(), now_called(&py::said(turn, "message"), song).into());
+            }
+            if py::yes(turn, "versions") {
+                let mut versions = rows(turn, "versions");
+                for version in &mut versions {
+                    let edits = renamed(rows(version, "edits"), &names);
+                    version.insert("edits".into(), edits);
+                }
+                row.insert("versions".into(), json!(versions));
+            }
+        }
+        out.push(row);
+    }
+    out
 }
 
 /// The tracks that an edit names, by "track", a list or a rule.

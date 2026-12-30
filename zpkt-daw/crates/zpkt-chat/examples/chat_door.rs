@@ -8,11 +8,14 @@ use std::io::{BufRead, Write};
 use serde_json::{Value, json};
 use zpkt_base::project::text;
 use zpkt_base::rig::Rig;
+use zpkt_chat::beats::Beats;
 use zpkt_chat::chat::{Chat, Turn};
 use zpkt_chat::ears::Gone;
-use zpkt_chat::kinds::Kind;
+use zpkt_chat::kinds::{Kind, Needed};
 use zpkt_chat::sound::{cut, loud_bars};
-use zpkt_chat::{Wrong, checks, ears, heard, hears, kinds, knobs, offline, order, play, solo, timeline, tracks, words};
+use zpkt_chat::{
+    Wrong, beats, checks, ears, heard, hears, kinds, knobs, offline, order, play, solo, timeline, tracks, words,
+};
 use zpkt_project::runs;
 use zpkt_words::orders::{Edit, pair_of};
 use zpkt_words::say_several::Song;
@@ -71,8 +74,8 @@ fn answer(asked: &Value) -> Result<Value, Wrong> {
     let (before, edits) = (rows(&asked["before"]), rows(&asked["edits"]));
     let state = || {
         let mut state = words::state(&project());
-        if let Some(sections) = asked.get("sections") {
-            state.insert("sections".into(), sections.clone());
+        for name in ["sections", "lately", "moved"] {
+            state.extend(asked.get(name).map(|value| (name.to_owned(), value.clone())));
         }
         state
     };
@@ -132,7 +135,7 @@ fn answer(asked: &Value) -> Result<Value, Wrong> {
             json!([
                 play::wanted(said, &state),
                 what.map(|what| format!("{what:?}").to_lowercase()).unwrap_or_default(),
-                what.map(|what| heard::answer(what, &state, bars)),
+                what.map(|what| heard::answer(what, &state, bars, &texts(&asked["shut"]))),
                 heard::put_right(said, &state),
                 [solo::wanted(said, &state), solo::in_order(said)],
                 solo::bars_of(said, &state, 8),
@@ -145,9 +148,26 @@ fn answer(asked: &Value) -> Result<Value, Wrong> {
                 checks::all_on(said, &project(), &edits),
                 checks::all_off(said, &state, &state, &edits),
                 words::busiest(&state),
+                heard::also_asked(said, &state, bars),
+                checks::kinds_muted(said, &state),
+                checks::all_of_a_kind(said, &state, &state, &edits),
             ])
         }
         "readings" => json!(words::readings(&texts(&asked["texts"]))),
+        "clips" => {
+            let (project, state) = (project(), state());
+            let needs = Needed::by(said, &state, &before, &[]);
+            json!([
+                needs.forms(said, &project, &state, &before),
+                words::clips_of(said, &project, &state),
+                words::tracks(&state).iter().map(|t| words::clips_told(&project, text(t, "name"))).collect::<Vec<_>>(),
+                checks::undone(&checks::song_of(&state), said, &edits),
+                beats::last_moved(&before),
+                tracks::with_names_of_now(&before, &state),
+                Beats.readings(said, words::readings(&texts(&asked["texts"]))),
+                edits.iter().map(|edit| Beats.checked(edit, edit)).collect::<Vec<_>>(),
+            ])
+        }
         "bars" => {
             let own = state();
             let made: Vec<Vec<Edit>> = asked["made"].as_array().into_iter().flatten().map(rows).collect();
