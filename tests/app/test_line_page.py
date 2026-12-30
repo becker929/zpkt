@@ -17,6 +17,12 @@ from zpkt.app.bus import Bus
 from .test_shell_static import fetch
 
 
+def both(kind: str) -> str:
+    """The page's own file, and the timeline's, which the chat page draws a song with too (static/shell/timeline.js)."""
+    shell = Path(line_commands.__file__).parent / "static" / "shell"
+    return "\n".join((shell / f"{name}.{kind}").read_text() for name in ("timeline", "line"))
+
+
 def make(tmp_path: Path) -> Ask:
     work = tmp_path / "work"
     work.mkdir(exist_ok=True)
@@ -30,7 +36,7 @@ def test_the_page_and_its_parts_are_served(rig):
     code, ctype, page = fetch(rig, "/line/")
     assert code == 200 and ctype.startswith("text/html")
     assert b"/app/shell/line.js" in page and b"/app/shell/line.css" in page and b'id="cmdin"' in page
-    for name in ("line.js", "line.css"):
+    for name in ("line.js", "line.css", "timeline.js", "timeline.css"):
         assert fetch(rig, f"/app/shell/{name}")[0] == 200
 
 
@@ -123,7 +129,7 @@ def test_the_page_has_transport_keys_and_a_ruler_that_seeks():
     """Anthony, 5 December 2026: "Add transport controls"."""
     static = Path(line_commands.__file__).parent / "static"
     html = (static / "line" / "index.html").read_text()
-    js = (static / "shell" / "line.js").read_text()
+    js = both("js")
     assert 'id="tstart"' in html and 'id="tplay"' in html
     assert 'move(L.state.playing ? "stop" : "play")' in js and 'move("seek", {beat: 0})' in js
     assert 'e.target.closest(".row .tr")' in js and "Math.round((a - 1) * per() + at * beats)" in js
@@ -155,9 +161,7 @@ def test_the_activity_line_always_scrolls_at_one_speed():
 
 def test_the_timeline_zooms_and_scrolls_and_a_drag_is_not_a_tap():
     """Anthony, 5 December 2026: "be able to zoom in and out and scroll the timeline"."""
-    static = Path(line_commands.__file__).parent / "static"
-    js = (static / "shell" / "line.js").read_text()
-    css = (static / "shell" / "line.css").read_text()
+    js, css = both("js"), both("css")
     assert 'data-z="${d}"' in js and 'zk("in", "Zoom in"' in js and 'zk("out", "Zoom out"' in js
     assert '"pointermove"' in js and '"wheel"' in js and "{passive: false}" in js
     assert "if (L.dragged) { L.dragged = false; return; }" in js
@@ -166,7 +170,7 @@ def test_the_timeline_zooms_and_scrolls_and_a_drag_is_not_a_tap():
 
 def test_the_clips_show_what_they_play_and_the_tracks_zoom():
     """Anthony, 6 December 2026: "The timeline needs vertical zoom and to render waveform/midi in the clips"."""
-    js = (Path(line_commands.__file__).parent / "static" / "shell" / "line.js").read_text()
+    js = both("js")
     assert 'command("arrangement.clips")' in js and 'command("arrangement.peaks"' in js
     assert "function wave(" in js and "function notes(" in js and "function setRows(" in js
     assert 'data-z="${d}"' in js and '"tall"' in js and '"short"' in js
@@ -175,7 +179,6 @@ def test_the_clips_show_what_they_play_and_the_tracks_zoom():
 def test_a_pan_moves_what_is_drawn_and_glides_and_clips_stay_off_the_names():
     """Anthony, 6 December 2026: "Horizontal panning is too slow and insensitive. Fix both types of pans to be
     smoother and faster" and "The clips cover the track names on the left"."""
-    static = Path(line_commands.__file__).parent / "static" / "shell"
-    js, css = (static / "line.js").read_text(), (static / "line.css").read_text()
+    js, css = both("js"), both("css")
     assert "function shift()" in js and "function glide(" in js and "function placeRows()" in js
     assert "overflow:hidden}" in css.split(".row>.tr{", 1)[1].split("\n", 1)[0]

@@ -13,6 +13,9 @@
     /daw/chat/put-back        POST {song, n}: a version into the song. What was there is saved first
     /daw/chat/news            ?job=N&from=K: what is new. It waits up to WAIT_S for something
     /daw/chat/now             ?song=: the whole song as it is, once it is rendered
+    /daw/chat/whole           ?song=&had=: every track and clip as the Song tab draws them (zpkt.daw.timeline). `rev` names
+                              this state of the song. With `had` the same as before: {"same": true}
+    /daw/chat/outline/T.json  the outline of a file that a clip of the song plays
     /daw/chat/sound/T.flac    a sound of an answer; ?bars=1-32 cuts these bars out of a whole song
     /daw/chat/sound/T.json    which bars of a whole song have sound in them; ?tempo=
 
@@ -44,7 +47,8 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.app.mounts import MountReply, Request
-from zpkt.daw import chat, chat_ears, runs
+from zpkt.app.outline import outline
+from zpkt.daw import chat, chat_ears, runs, timeline
 from zpkt.daw.model import ProjectError
 from zpkt.daw.words import BAR
 
@@ -55,7 +59,10 @@ SOUNDS = 400  # that can be asked for: some more than the last messages have
 JOBS = 30
 QUIET = 10 ** (-60 / 20)  # a bar whose loudest sample is lower than this is silent to a listener
 FILES = {"/chat.css": "text/css; charset=utf-8", "/chat.js": "text/javascript; charset=utf-8",
-         "/chat-api.js": "text/javascript; charset=utf-8", "/player.js": "text/javascript; charset=utf-8"}  # fmt: skip
+         "/chat-api.js": "text/javascript; charset=utf-8", "/player.js": "text/javascript; charset=utf-8",
+         "/whole.js": "text/javascript; charset=utf-8"}  # fmt: skip
+SHARED = {"/timeline.css": "text/css; charset=utf-8", "/timeline.js": "text/javascript; charset=utf-8"}  # static/shell
+OUTLINE = 50  # values for a second of a file: more than a phone has pixels for, down to two bars
 
 
 @dataclass
@@ -131,6 +138,7 @@ class ChatPage:
         self._talks, self._jobs, self._last = dict[str, chat.Chat](), dict[int, Job](), 0
         self._new, self._renders = threading.Condition(), dict[str, _Render]()
         self.sounds = Sounds()
+        self.files = Sounds()  # what the clips play. Only their outlines can be had
 
     def talk(self, song: str) -> chat.Chat:
         if song not in runs.projects():
@@ -294,6 +302,21 @@ class ChatPage:
             "notes": [re.sub(r"^/.*/", "", note) for note in done["notes"]],
         }  # a file's name, and not where it is
 
+    def whole(self, song: str, had: str = "") -> Row:
+        """The song as the Song tab draws it. It is asked for every few seconds, so without a change nothing is read."""
+        if (folder := runs.projects().get(song)) is None:
+            raise ProjectError("this song is not here any more")
+        made = (folder / "project.json").stat()
+        rev = f"{made.st_mtime_ns}-{made.st_size}"
+        if rev == had:
+            return {"same": True}
+        found = timeline.view(runs.find(song))
+        marks = {file: self.files.mark(file) for file in found.pop("files")}
+        for clip in found["clips"].values():
+            if "file" in clip:
+                clip["file"] = marks[clip["file"]]
+        return {"rev": rev, **found}
+
     def why(self, song: str, ident: int, words: str) -> None:
         self.note(type="why", song=self.talk(song).book.id, turn=ident, why=words[:2000])
 
@@ -356,6 +379,10 @@ class ChatMount:
             return MountReply(200, static.joinpath("index.html").read_bytes(), "text/html; charset=utf-8")
         if request.method in ("GET", "HEAD") and rest in FILES:
             return MountReply(200, static.joinpath(rest[1:]).read_bytes(), FILES[rest])
+        if request.method in ("GET", "HEAD") and rest in SHARED:
+            return MountReply(
+                200, resources.files("zpkt.app").joinpath(f"static/shell{rest}").read_bytes(), SHARED[rest]
+            )
         try:
             if request.method in ("GET", "HEAD"):
                 if not door.yours():
@@ -380,6 +407,17 @@ class ChatMount:
             return _json(self.page.versions(query["song"]))
         if rest == "/now":
             return _json(self.page.now(query["song"]))
+        if rest == "/whole":
+            return _json(self.page.whole(query["song"], query.get("had", "")))
+        if rest.startswith("/outline/") and rest.endswith(".json"):
+            file = self.page.files.find(rest[len("/outline/") : -len(".json")])
+            try:
+                drawn = json.dumps(outline(file, OUTLINE)).encode() if file else None
+            except (OSError, RuntimeError):  # it went away, or it is no sound
+                drawn = None
+            if drawn is None:
+                return _json({"error": "This file is not here any more"}, 404)
+            return MountReply(200, drawn, "application/json", "private, max-age=86400, immutable")
         if rest.startswith("/sound/") and rest.endswith(".json"):
             file = self.page.sounds.find(rest[len("/sound/") : -len(".json")])
             loud = loud_bars(file, float(query["tempo"])) if file else None

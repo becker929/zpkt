@@ -24,6 +24,7 @@ are libraries and never open one.
 | An audio collage: tray sounds placed, moved, sliced, faded and given effects on lanes by role | `/app/` Song tab: Collage | Collage |
 | Chat with Claude and Gemini | `/app/ask/` | Ask |
 | Say an edit of a `zpkt daw` song, and hear before and after (off until `daw_chat = true`) | `/daw/chat` | `zpkt.daw`'s README |
+| The whole of a `zpkt daw` song, its tracks and clips, beside that chat | `/daw/chat`, the Song tab | `zpkt.daw`'s README |
 | The song as a timeline you change only by telling the agent | `/line/` | The timeline |
 | Live's sound in the browser | the Listen button; `/app/listen` | Listen |
 | The MiniLab 3 | `--adapters web,midi` | The MiniLab |
@@ -1331,6 +1332,8 @@ Make it stateful").
   (`song.new`). A new version and a new step start with a copy of the timeline they came from. Close (Anthony: "save, then back to the song list") is the
   page's, since Live always has a set open: it saves the song, stops Live, and shows the song list in place of the
   timeline, also after a reload in that browser, until a song is opened (Open on the closed song just shows it again).
+- **The drawing** is a file of its own, `static/shell/timeline.js` and `timeline.css` (`window.zpktTimeline`): the ruler,
+  the lanes, zoom, pan and one clip in detail. The Song tab of `/daw/chat` draws a song of `zpkt daw` with the same file.
 - **The agent** has the tool `timeline` (`line.apply`, a make: an agent may). Its conversation is the workspace's
   main session of kind `line` (`GET /app/ask/api/main?kind=line`), apart from Ask's, with the guide
   `static/line/agent-line.md` after the usual one (`Ask.kind_guides`). It answers in one sentence, which the page
