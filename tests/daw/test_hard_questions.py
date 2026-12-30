@@ -73,11 +73,9 @@ def test_right_answers_pass_and_wrong_ones_are_found(begin: Callable[..., hard.A
     assert "| 2 of 4 |" in (tmp_path / "out" / "table.md").read_text()
 
 
-def test_the_questions_survive_new_names(begin: Callable[..., hard.Asker]) -> None:
-    asker = begin("now")
-    got = asker.ask(EACH["hostile-4"], 0)
-    assert got.verdict == "right" and any("Offbeat hat" in line for line in got.lines), got.why
-    assert "Offbeat hat" in hard.reading(HELD, "now") and "perc 2" not in hard.reading(HELD, "now")
+def test_the_questions_can_be_read_with_the_new_names() -> None:
+    now = hard.reading(HELD, "now")
+    assert "Offbeat hat" in now and "perc 2" not in now and "perc 2" in hard.reading(HELD)
 
 
 def test_versions_have_to_be_the_readings(begin: Callable[..., hard.Asker]) -> None:

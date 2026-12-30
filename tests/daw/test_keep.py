@@ -195,8 +195,8 @@ def keeper(tmp_path: Path) -> Iterator[BaseProcess]:
     process = mp.get_context("spawn").Process(target=_serve, args=(os.environ["ZPKT_DATA_DIR"],))
     process.start()
     until = time.monotonic() + 30
-    while not Path(keep._address()).exists() and time.monotonic() < until:
-        time.sleep(0.02)
+    while keep._call({"code": "?"}, keep._address()) is None and time.monotonic() < until:
+        time.sleep(0.02)  # its door is there a moment before it listens
     yield process
     if process.is_alive():
         process.kill()
