@@ -56,3 +56,42 @@ def test_an_edit_that_is_said_twice_is_made_once(page: Page) -> None:  # noqa: F
     page.models.say["claude"] = page.models.say["deepseek"]
     take = page.say("deepseek", "move bars 13 to 16 of the hats to bar 1")
     assert song() == was and "Hats has nothing in bars 13 to 16 to move" in str(take)
+
+
+def test_a_muted_track_is_heard_alone_and_stays_muted(page: Page) -> None:  # noqa: F811
+    page.say("deepseek", "hats down")
+    page.models.say["deepseek"] = lambda _: json.dumps({"do": "mute", "track": "Pad"})
+    page.say("deepseek", "mute the pad")
+    was = song()
+    take = page.say("deepseek", "solo the pad and the kick")
+    assert [key["name"] for key in take["keys"]] == ["All", "Kick", "Pad"] and take["solo"]
+    assert "Pad is muted in the song, and stays so." in str(take["replies"]) and set(take["sounds"]) == {
+        "before",
+        "solo1",
+        "solo2",
+    }
+    take = page.say("deepseek", "unsolo")
+    assert take["plays"]["from"] == take["bars"][0] and len(page.models.told["deepseek"]) == 2 and song() == was
+
+
+def test_an_edit_and_then_a_solo(page: Page) -> None:  # noqa: F811
+    page.models.say["deepseek"] = lambda _: json.dumps({"do": "mute", "track": "Pad"})
+    page.say("deepseek", "mute the pad")
+    page.models.say["deepseek"] = lambda _: json.dumps({"do": "unmute", "track": "Pad"})
+    take = page.say("deepseek", "Unmute and solo the pad")
+    assert take["message"] == "Unmute and solo the pad" and take["then"] == "solo the pad"  # the page sends that next
+    assert (
+        page.models.told["deepseek"][-1]["messages"][-1]["content"].endswith("Unmute the pad")
+        and take["used"] == "after"
+    )
+    assert "then" not in page.say("deepseek", take["then"])
+
+
+def test_a_question_of_zpkt_is_seen(page: Page) -> None:  # noqa: F811
+    """There is no card for it, so it was never shown, and the same message was sent four times."""
+    page.models.say["deepseek"] = lambda _: json.dumps({"do": "delete", "track": "Pad"})
+    was = song()
+    take = page.say("deepseek", "delete the pad")
+    assert "Should I" in take["replies"][-1]["said"] and song() == was, take
+    page.say("deepseek", "yes")
+    assert song() != was

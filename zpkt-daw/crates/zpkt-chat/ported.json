@@ -1,11 +1,11 @@
 {
-  "commit": "28ceb1b2c6cc75ab3db7e35d8610ad2839dce73b",
+  "commit": "846334051827f676c69587686b5a9f81d4bb63a3",
   "files": {
     "src/zpkt/app/chat_page.py": "0d86a06739547e77",
     "src/zpkt/app/outline.py": "c4372ae69c4bac41",
     "src/zpkt/app/static/chat/chat-api.js": "fbc74a66b27a0b30",
     "src/zpkt/app/static/chat/chat.css": "e1b05bf98885746d",
-    "src/zpkt/app/static/chat/chat.js": "dca5d2702d74f02d",
+    "src/zpkt/app/static/chat/chat.js": "b09ded575e1a8800",
     "src/zpkt/app/static/chat/index.html": "e93f1aa52b096d43",
     "src/zpkt/app/static/chat/player.js": "801b4288833b1c1d",
     "src/zpkt/app/static/chat/whole.js": "519c710b259830e7",

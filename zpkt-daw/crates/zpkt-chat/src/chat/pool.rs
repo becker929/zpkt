@@ -449,6 +449,13 @@ impl Chat {
         if place.at == 0 {
             // what needs no model is answered once
             self.in_names(&mut own, &state)?;
+            if let Some((edit, then)) = solo::in_two(&own.message, &state) {
+                let whole = std::mem::replace(&mut own.message, edit);
+                if own.typed.is_empty() {
+                    own.typed = whole;
+                }
+                own.more.insert("then".into(), then.into()); // the page sends it once the edit is there
+            }
             let words = (own.message.clone(), own.typed.clone());
             self.change(place.id, |turn| (turn.message, turn.typed) = words);
             if let Some(edits) = self.by_zpkt(&mut own, &state, tell, began)? {
@@ -722,7 +729,15 @@ impl Chat {
             self.taken_back(own, &old)?;
         }
         if own.lines.is_empty() {
-            self.reply(place, |reply| drop(reply.shift_remove("made")));
+            self.reply(place, |reply| {
+                reply.shift_remove("made");
+                // "Should I delete Vocals?", "It is like that already": there is no card that could show it
+                let said = [py::said(reply, "said"), own.said.clone()];
+                reply.insert(
+                    "said".into(),
+                    said.into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(" ").into(),
+                );
+            });
         }
         self.publish(own);
         done

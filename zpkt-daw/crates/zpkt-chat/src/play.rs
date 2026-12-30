@@ -153,7 +153,8 @@ pub fn wanted(message: &str, song: &Row, now: &Now) -> Option<Place> {
     as_ever(message, song).or_else(|| {
         let text = tidied(message);
         let (text, about) = (text.trim(), now.asked.is_some());
-        complaint(text, now)
+        unsoloed(text, now)
+            .or_else(|| complaint(text, now))
             .or_else(|| stopped(text, now))
             .or_else(|| of_a_length(text, now, end, about))
             .or_else(|| of_a_loop(text, song, now, end, about))
@@ -370,6 +371,17 @@ fn stopped(text: &str, now: &Now) -> Option<Place> {
     Some((now.it().map_or(1, |(first, _)| first), None))
 }
 
+/// "Unsolo", "back to everything": the bars that are heard, with every track.
+fn unsoloed(text: &str, now: &Now) -> Option<Place> {
+    let all = rx!(
+        r"(?i)\b(?:un-?solo(?:ed)?|(?:stop|end|no more|clear|turn off)\s+(?:the\s+|all\s+)?(?:solos?|soloing)|solos?\s+off|back to (?:everything|all(?: of it| tracks)?|the (?:whole|full) (?:mix|song))|(?:hear|play) (?:everything|all tracks) again)\b"
+    );
+    if !all.has(text) || !nothing_else(&all.sub(text, |_| " ".into())) {
+        return None;
+    }
+    Some(now.it().map_or((1, None), |(first, last)| (first, Some(last))))
+}
+
 /// "No, what plays is 85 thru 87", right after other bars were asked for: those play again.
 fn complaint(text: &str, now: &Now) -> Option<Place> {
     let asked = now.asked?;
@@ -502,6 +514,10 @@ mod tests {
             ("loop the drop", 33, Some(64)),
             ("set the loop to the drop", 33, Some(64)),
             ("loop bar 69", 69, Some(69)),
+            ("unsolo", 17, Some(24)),
+            ("Unsolo please", 17, Some(24)),
+            ("stop solo", 17, Some(24)),
+            ("back to everything", 17, Some(24)),
             ("stop looping", 17, None),
             ("turn the loop off", 17, None),
             ("loop the whole song", 1, None),
