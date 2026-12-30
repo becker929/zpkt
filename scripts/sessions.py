@@ -35,6 +35,8 @@ folder of its own, so its plug-ins, its costs and its conversation are apart fro
 rendered for `--quiet` minutes, and stops when that begins again. A session of
 yours is yours: keep its file outside this repository.
 
+**`--names`** is for a song whose tracks were renamed since its sessions were typed (scripts/session_names.py).
+
 **What it costs.** It stops before a message once `--most` dollars are spent. What leaves the machine is what the chat sends.
 
 It can't tell whether anything sounds good.
@@ -60,6 +62,7 @@ from typing import Any
 
 import numpy as np
 from scripts import session_judge as judge
+from scripts import session_names
 
 from zpkt.daw import chat, edits, openrouter, places, renders, runs, tidy
 from zpkt.daw.model import MAIN_ID, PROJECT, VERSION, Project, ProjectError
@@ -221,6 +224,7 @@ class Session:
         self.here: Row | None = None  # what the person listens to
         self.listed = list[str]()  # the tracks of the list that the chat gave last
         self._sounds = dict[bytes, dict[tuple[str, ...], np.ndarray]]()  # of the last song: it is often asked for twice
+        self.names = session_names.Names()  # what the song's tracks are called now, where that is something else
         self.needs = 0.0  # GB that have to be free. A made-up song needs next to nothing
         self._takes_here = "here" in inspect.signature(self.talk.say).parameters  # an older chat doesn't
 
@@ -354,6 +358,8 @@ class Session:
             else:  # the song in tones has no versions, but the lines that make the same of it
                 self.talk._put_back(self.first)
                 self._by_hand({"lines": step["lines"]})
+            if lines := self.names.lines(self.load()):
+                self._by_hand({"lines": lines})
             self.talk.new()
             self.here = None
         elif step.get("new"):
@@ -369,6 +375,24 @@ class Session:
                 raise ProjectError(" ".join(said[-2:]))
         else:
             raise ValueError(f"no such step: {step}")
+
+
+def with_names(args: argparse.Namespace, session: Session, held: Row) -> tuple[Row, session_names.Names]:
+    """The sessions and goals of the file with the names that the song has now, and those names."""
+    if not args.names:
+        return held, session.names
+    held = session_names.marked(held, args.names)
+    names = session_names.of_file(args.names)
+    if args.project:  # its versions have the old ones
+        now, old = session.song(session.held), list[Project]()
+        for key in sorted({str(step["open"]) for some in ("sessions", "goals") for row in held[some] for step in row.get("steps", []) if "open" in step}):  # fmt: skip
+            session.talk.open(key)
+            old.append(session.song(session.held))
+        session.talk._put_back(json.dumps(now.data).encode())
+        names = session_names.Names.between(old, now)
+        if not names.new:
+            raise Stopped("this song still has its old names")
+    return {**held, **{some: session_names.put(held[some], names) for some in ("sessions", "goals")}}, names
 
 
 # ---- a second model that wants something -------------------------------------------------------------------------------
@@ -560,6 +584,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("what", choices=("replay", "goals"))
     p.add_argument("--file", type=Path, default=FILE, help="the sessions and the goals")
     p.add_argument("--project", help="a project of this rig, in a copy. Without it: the file's made-up song")
+    p.add_argument(
+        "--names", type=Path, help="the song's tracks have new names since: a file for scripts/session_names.py"
+    )
     p.add_argument("--only", help="sessions and goals with this in their name")
     p.add_argument("--ask", action="store_true", help="ask the real model, which costs money")
     p.add_argument("--right", action="store_true", help="without --ask: a model that always answers right")
@@ -571,14 +598,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--tmp", type=Path, help="where it works. Without it: beside the person's song")
     args = p.parse_args(argv)
     held = json.loads(args.file.read_text())
-    some = [row for row in held["sessions" if args.what == "replay" else "goals"] if (args.only or "") in row["name"]]
     began = time.time()
     with a_folder(args) as folder, contextlib.ExitStack() as last:
         try:
             song, quiet = last.enter_context(a_song(args, folder, args.most))
+            session = Session(lambda: Project.load(song), Recorded())
+            held, names = with_names(args, session, held)
+            session.end()
         except Stopped as why:
             print(f"Stopped: {why}")
             return 2
+        some = [
+            row for row in held["sessions" if args.what == "replay" else "goals"] if (args.only or "") in row["name"]
+        ]
         rows, goals = list[tuple[str, list[Told]]](), list[Row]()
 
         def may() -> None:
@@ -603,6 +635,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             for row in some * args.times:
                 session = Session(lambda: Project.load(song), None if args.ask else Recorded(), may)
                 session.right, session.first = args.right, first
+                session.names = names
                 session.needs = FREE_GB if args.project else 0.0
                 session.talk._get_old()
                 session.talk._put_back(first)
