@@ -240,10 +240,11 @@ pub fn put(held: Rows, fed: Piece, known: bool, least: f32) -> Option<(usize, us
     let old = held.whole();
     let other = |k: usize| {
         let (a, b) = (k * BLOCK, ((k + 1) * BLOCK).min(long));
-        let c = over.clamp(a, b);
+        let c = over.clamp(a, b); // a plug-in that answers late has room past the song's end: whole blocks of it, sometimes
+        let new = part(fed, a, c);
         old.iter()
-            .zip(fed)
-            .any(|(old, new)| differ(&old[a..c], &new[a.min(c)..c], least) || old[c..b].iter().any(|x| x.abs() > least))
+            .zip(new)
+            .any(|(old, new)| differ(&old[a..a + new.len()], new, least) || old[c..b].iter().any(|x| x.abs() > least))
     };
     let (first, last) = first_and_last(0..long.div_ceil(BLOCK), other)?;
     let (first, last) = (first * BLOCK, ((last + 1) * BLOCK).min(long));
@@ -1518,4 +1519,26 @@ fn hush(song: &Song, on: usize, (at, good): (usize, usize), end: usize) -> usize
         side.fill(0.0);
     }
     end
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compare::piece;
+
+    #[test]
+    fn a_song_that_ends_blocks_before_its_room_is_compared() {
+        // A plug-in that answers late has room past the song's end (December 29, 2026: nothing of a song of 100 bars was heard).
+        for (over, long) in [(1000, 1000), (1000, 1100), (1000, 1600), (1024, 2000), (3, 5000)] {
+            let mut held = vec![0f32; 2 * long];
+            let rows = Rows::of(&mut held);
+            let mut fed = [vec![0.5f32; over], vec![0.25f32; over]];
+            assert_eq!(put(rows, piece(&fed), false, 0.0), Some((0, long)));
+            assert_eq!(put(rows, piece(&fed), true, 0.0), None, "{over} of {long}");
+            fed[1][over - 1] = 0.75;
+            let first = (over - 1) / BLOCK * BLOCK;
+            assert_eq!(put(rows, piece(&fed), true, 0.0), Some((first, (first + BLOCK).min(long))));
+            assert_eq!(rows.part(over - 1, over)[1], [0.75]);
+        }
+    }
 }
