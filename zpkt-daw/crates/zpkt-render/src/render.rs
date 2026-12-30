@@ -18,7 +18,7 @@ use zpkt_base::rig::Rig;
 use zpkt_base::{Error, Project, Result, Value, fingerprint};
 use zpkt_dsp::envelope::{Clock, MixerMoves, Scale, glide, mixer_gains};
 
-use crate::clips::{EDGE_FADE_S, beats_to_frames, clip_frame, fade_curve, pan_gains, placed};
+use crate::clips::{EDGE_FADE_S, beats_to_frames, clip_frame, fade_curve, pan_gains, placed, waited};
 use crate::plan::{self, Source, Stage};
 use crate::store::{Store, cut};
 use crate::{Sound, knobs, lacks, places, returns, silence, wav};
@@ -529,7 +529,11 @@ impl Render {
             let held = std::fs::metadata(file).map_err(|why| Error(format!("{file}: {why}")))?;
             let since = held.modified()?.duration_since(UNIX_EPOCH).unwrap_or_default();
             let time = since.as_secs() as f64 + 1e-9 * f64::from(since.subsec_nanos());
-            stamps.push(json!([clip, time, held.len()]));
+            let mut stamp = vec![json!(clip), json!(time), json!(held.len())];
+            if waited(&clip) {
+                stamp.push("waits".into());
+            }
+            stamps.push(Value::from(stamp));
             clips.push(clip);
         }
         if clips.is_empty() {

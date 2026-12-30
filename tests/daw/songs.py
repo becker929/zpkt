@@ -69,7 +69,7 @@ def clips(here: np.random.Generator, files: list[tuple[Path, float]], tempo: flo
             turn = float(here.choice([0.5, 1.0, 1.5]))
             clip |= {"warped": True, "bpm": bpm, "from_s": 0.0, "to_s": turn if kind == "looped" else length,
                      "loop": bool(kind == "looped"), "rel": 0.25 if kind == "looped" else 0.0,
-                     "at_s": float(here.uniform(0, 0.1)), "stretch": kind in ("sliced", "stretched"),
+                     "at_s": float(here.uniform(-0.3, 0.1)), "stretch": kind in ("sliced", "stretched"),
                      "mode": 0 if kind == "sliced" else 4,
                      "pitch": float(here.integers(-5, 6)) if kind == "stretched" else 0.0}  # fmt: skip
         out.append(clip)

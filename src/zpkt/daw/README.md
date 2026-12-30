@@ -186,6 +186,9 @@ is led along the markers by Rubber Band: a click lands within 1 ms at the file's
 it. It does so only on a track that would else stop the render, and says which. `--no-substitutes` leaves it out.
 Python has none of this. Not played yet: clip envelopes.
 
+**A warped clip can begin before its file does**: its first marker may put the file's beginning on a later beat. Nothing is
+heard until then (`clips::waits`). Until 30 December 2026 such a clip lost most of that silence, so all of it came too early.
+
 ## Live's devices, played by ours
 
 Without a table, the renderer in Rust also stands in for some of Live's devices (`zpkt_dsp::near`). It reads the
