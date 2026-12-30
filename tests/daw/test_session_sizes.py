@@ -36,7 +36,7 @@ def test_a_run_finds_the_songs_of_the_rig(monkeypatch: pytest.MonkeyPatch, tmp_p
     monkeypatch.setattr(subprocess, "run", fake)
     monkeypatch.setenv("ZPKT_DATA_DIR", "/gone")
     args = argparse.Namespace(
-        rig={"ZPKT_DATA_DIR": "/mine"}, file=Path("f"), project="Song", only=None, quiet=5.0, tmp=None
+        rig={"ZPKT_DATA_DIR": "/mine"}, file=Path("f"), project="Song", only=None, quiet=5.0, tmp=None, names=None
     )
     assert sizes.run("goals", "heard", args, frozenset({"knobs"}), 1.0, tmp_path / "none.json") == ("", 0.0312, [])
     assert (seen["ZPKT_DATA_DIR"], seen["ZPKT_DAW_CHAT_TELLS"], seen["project"]) == (
@@ -55,7 +55,7 @@ def test_a_run_that_says_nothing_of_its_cost_counts_as_dear(monkeypatch: pytest.
         return subprocess.CompletedProcess(argv, *said)
 
     monkeypatch.setattr(subprocess, "run", fake)
-    args = argparse.Namespace(rig={}, file=Path("f"), project=None, only=None, quiet=5.0, tmp=None)
+    args = argparse.Namespace(rig={}, file=Path("f"), project=None, only=None, quiet=5.0, tmp=None, names=None)
     file.write_text("old")
     run = lambda: sizes.run("replay", "off", args, frozenset(), 1.0, file)  # noqa: E731
     kept = [{"name": "one", "steps": []}]
