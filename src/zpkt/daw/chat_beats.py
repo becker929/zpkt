@@ -83,8 +83,13 @@ class Beats(Kind):
 Which clips: "clip":[5,3] only the one that begins at bar 5, beat 3. "bars":[1,8] those that begin in these bars. Neither of them: all of T.
 "tracks" may be there in place of "track", also as a list of names. They move together. "copy":true leaves the clips where they are, and puts copies there.
 {back}
-When the message has several places to try, each is one meaning: write {{"do":"reading","says":"start on beat 2"}} before its edit, then the next. \
-Each begins from the song as it is now."""
+"The clips" or "those clips" are those that your last edit put there. Without such an edit they are all of T.
+Several clips of a track move in one edit: "to" is the place of the first of them. Never send two edits that go to the same place.
+When the message has several places to try, each is one meaning, with a line before its edit. Each begins from the song as it is now:
+{{"do":"reading","says":"start on beat 2"}}
+{{"do":"shift","track":T,"to":[1,2]}}
+{{"do":"reading","says":"start on beat 3"}}
+{{"do":"shift","track":T,"to":[1,3]}}"""
 
     def edits(self, raw: Edit, project: Project, song: Row) -> list[Edit]:
         if raw["do"] == "shift_back":
@@ -166,8 +171,10 @@ Each begins from the song as it is now."""
         return {k: v for k, v in edit.items() if k != "bars"}
 
     def readings(self, message: str, meant: list[tuple[str, list[str]]]) -> list[tuple[str, list[str]]]:
-        """A post hoc model adapter: "try beats 2, 3 and 4", answered with three moves of the same clips and no names. One after
-        the other they would end at the last place. So each becomes a meaning."""
+        """Two post hoc model adapters. Two clips that are sent to the same place would cover each other, so they go there together
+        (`_together`). And "try beats 2, 3 and 4", answered with three moves of the same clips and no names, would end at the
+        last place. So each of them becomes a meaning."""
+        meant = [(says, [_together(text) for text in texts]) for says, texts in meant]
         if len(meant) != 1 or len(meant[0][1]) != 1:
             return meant
         found, said, broken = chat_words.read(meant[0][1][0])
@@ -312,6 +319,32 @@ def _stays(project: Project, edit: Edit) -> str:
 
 
 # ---- several places ------------------------------------------------------------------------------------------------------
+
+
+def _together(text: str) -> str:
+    """The answer with one move for clips of a track that were sent to the same place one by one. The first of them goes there, and
+    the others keep their distance."""
+    found, said, _broken = chat_words.read(text)
+    out = list[Edit]()
+    for raw in found:
+        try:
+            if raw.get("do") != "shift" or raw.get("to") is None or not raw.get("clip"):
+                raise ProjectError("it isn't one of these")
+            bar, key = int(_beat(raw["clip"]) // BAR) + 1, {k: v for k, v in raw.items() if k != "clip"}
+        except ProjectError:
+            out.append(raw)
+            continue
+        some = [one for one in out if one.get("clip") or one.get("bars")]
+        twin = next((one for one in some if {k: v for k, v in one.items() if k not in ("clip", "bars")} == key), None)
+        if twin is None:
+            out.append(raw)
+            continue
+        own = twin.pop("clip", None)
+        first, last = [int(_beat(own) // BAR) + 1] * 2 if own else twin["bars"]
+        twin["bars"] = [min(first, bar), max(last, bar)]
+    if len(out) == len(found):
+        return text
+    return "\n".join([*([said] if said else []), *(json.dumps(raw) for raw in out)])
 
 
 def _says(raw: Edit) -> str:

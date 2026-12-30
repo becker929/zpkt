@@ -1185,8 +1185,13 @@ impl Chat {
             texts = self.ask(turn, minds, &song, std::slice::from_ref(&asked))?;
             read = self.read(&texts, project, needs, vec![]);
         }
-        let (meant, mut far) = (needs.readings(&turn.message, words::readings(&texts)), Vec::new());
-        texts.clone_from(&meant[0].1);
+        let own = words::readings(&texts);
+        texts.clone_from(&own[0].1);
+        let (meant, mut far) = (needs.readings(&turn.message, own), Vec::new());
+        if texts != meant[0].1 {
+            texts.clone_from(&meant[0].1); // a kind has put the answer right
+            read = self.read(&texts, project, needs, vec![]);
+        }
         let one = checks::of_all(&turn.message) || !checks::kinds_muted(&turn.message, state).is_empty();
         if several && meant.len() > 1 && !one {
             let (offered, best, away) = self.meanings(turn, &meant, asking)?;

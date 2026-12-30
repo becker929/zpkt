@@ -164,6 +164,20 @@ def test_three_places_are_heard_beside_the_song(ask: Ask, sung: Project) -> None
     assert kept.kept == "B" and places(sung)[0] == (2, 6)
 
 
+def test_clips_that_go_to_one_place_keep_their_distance(ask: Ask, sung: Project) -> None:
+    """One by one the second would cover the first. DeepSeek had this message wrong twice in the first test (December 29, 2026)."""
+    each = [(says(f"start on beat {n}"), *(shift(clip=[bar, 1], to=[1, n]) for bar in (21, 22))) for n in (2, 3)]
+    for answer in (lines(*(one for some in each for one in some)), lines(*(one for some in each for one in some[1:]))):
+        one, _server = ask(lambda _b, answer=answer: answer)
+        turn = one.say("try the last two clips on beats 2 and 3 of bar 1")
+        assert [v["lines"] for v in turn.versions] == [["Vocals: move 80 88 to 1"], ["Vocals: move 80 88 to 2"]]
+    one, _server = ask(lambda _b: lines(*each[0][1:]))
+    assert one.say("start the last two clips on beat 2").lines == ["Vocals: move 80 88 to 1"]
+    one.undo()
+    apart = lines(shift(clip=[21, 1], to=[1, 2]), shift(clip=[22, 1], to=[9, 2]), shift(to=[1, 2]))
+    assert KIND.readings("", [("", [apart])]) == [("", [apart])]
+
+
 def test_shift_them_back_takes_back_the_last_move_alone(ask: Ask, sung: Project) -> None:
     answers = iter([lines(shift(bars=[21, 22], by=1)), lines(level("Vocals", -2)), lines({"do": "shift_back"}), lines({"do": "shift_back"})])  # fmt: skip
     one, server = ask(lambda _b: next(answers))

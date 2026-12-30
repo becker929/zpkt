@@ -80,7 +80,8 @@ impl Kind for Arrange {
             r#"{{"do":"repeat","track":T,"bars":[17,24],"into":[25,96]}}  what T plays in "bars", again and again from the first to the last bar of "into". What was there makes room.
 {{"do":"repeat","track":T,"onto":U,"bars":[1,64],"into":[1,64]}}  the notes or the audio of T on the track U, which has to be of the same kind
 {{"do":"repeat","track":T,"bars":[56,56],"into":[104,128],"every":8}}  once at bar 104 and then every 8 bars, here also at 112, 120 and 128. What is between stays
-"tracks" may be there in place of "track". "tracks":{{}} is every track, so a whole part of the song is repeated. The song ends with bar {}, and gets longer when "into" goes on."#,
+"tracks" may be there in place of "track". "tracks":{{}} is every track, so a whole part of the song is repeated. The song ends with bar {}, and gets longer when "into" goes on.
+A part that is looped or extended "to bar 96" goes on until that bar. So it is a "repeat", and no "copy"."#,
             song["bars"]
         )
     }
