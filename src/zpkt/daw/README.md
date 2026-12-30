@@ -408,6 +408,9 @@ The project is ours to change (`edits.py`): a fader, a balance, a send, a track'
 line each (`Fills 4.volume=-6dB`, `Kick bus/desk Sat.on=false`), a plug-in's knob (Knobs, above). `zpkt daw set` keeps an edit in the project
 (importing the set again makes the kept edits again; `--clear` drops them).
 
+Several programs may edit one song at the same time: the chat, an agent's `zpkt daw set`, Python's and the one in Rust. Each
+waits until the one before it has saved (`runs.alone`), so no edit is lost.
+
 The arrangement is edited the same way (`edits.arrange`), with beats counted from the song's start: `Hats: cut 16
 32`, `Hats: move 16 32 to 48`, `Hats: copy 16 32 to 48` (`... to 48 until 128`: again and
 again; `... on Hats 2`: onto another track), `Hats: audio 32 /path/hit.wav gain=-3dB`, `Bass: notes 32

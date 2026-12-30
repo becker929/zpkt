@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import threading
 from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict
 
@@ -243,7 +245,7 @@ class Project:
 
     def save(self) -> Path:
         file = self.dir / PROJECT
-        tmp = file.with_suffix(".tmp")
+        tmp = file.with_name(f"{PROJECT}.{os.getpid()}.{threading.get_ident()}.tmp")  # nobody else writes this one
         tmp.write_text(json.dumps(self.data, indent=1))
         tmp.replace(file)
         return file

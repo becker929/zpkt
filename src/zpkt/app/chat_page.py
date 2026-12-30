@@ -135,7 +135,8 @@ class ChatPage:
 
     def __init__(self, talk: Callable[[str], chat.Chat] | None = None) -> None:
         self._make = talk or (lambda name: chat.Chat(lambda: runs.find(name)))
-        self._talks, self._jobs, self._last = dict[str, chat.Chat](), dict[int, Job](), 0
+        self._talks, self._jobs = dict[str, chat.Chat](), dict[int, Job]()
+        self._last = time.time_ns() // 1_000_000  # a page from before a restart asks for a job that is no other one now
         self._new, self._renders = threading.Condition(), dict[str, _Render]()
         self.sounds = Sounds()
         self.files = Sounds()  # what the clips play. Only their outlines can be had
