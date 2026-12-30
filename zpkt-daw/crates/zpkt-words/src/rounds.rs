@@ -219,23 +219,10 @@ fn phone_copy(from: &Path, to: &Path) -> Result<f64, No> {
     let rounded = |x: &f64| (x * 32768.0).round_ties_even() as i16;
     let packed: Vec<Vec<i16>> = sides.iter().map(|side| side.iter().map(rounded).collect()).collect();
     let sides: Vec<Vec<i16>> = sides.iter().map(|side| side.iter().map(cut).collect()).collect();
-    let (channels, frames) = (sides.len() as u32, sides.first().map_or(0, Vec::len));
-    let (rate, data) = (info.rate, channels * frames as u32 * 2);
+    let (rate, frames) = (info.rate, sides.first().map_or(0, Vec::len));
     std::fs::create_dir_all(to.parent().unwrap_or(to))?;
-    let mut wav = Vec::with_capacity(44 + data as usize);
-    wav.extend(b"RIFF");
-    wav.extend((36 + data).to_le_bytes());
-    wav.extend(b"WAVEfmt ");
-    for word in [16, 1 | (channels << 16), rate, rate * channels * 2, (channels * 2) | (16 << 16)] {
-        wav.extend(word.to_le_bytes());
-    }
-    wav.extend(b"data");
-    wav.extend(data.to_le_bytes());
-    for frame in 0..frames {
-        sides.iter().for_each(|side| wav.extend(side[frame].to_le_bytes()));
-    }
-    std::fs::write(to, wav)?;
-    std::fs::write(to.with_extension("flac"), flac::packed(&packed, rate))?;
+    std::fs::write(to, flac::plain(&sides, rate))?;
+    std::fs::write(to.with_extension("flac"), flac::sent(&packed, rate))?;
     Ok(py::round(frames as f64 / f64::from(rate), 3))
 }
 
@@ -383,7 +370,13 @@ fn page(asked: &Request) -> Result<Reply, No> {
     let sound = hit.map(|hit| (root.join(hit.at(1)), hit.at(2) == "flac"));
     let plain = |file: &Path| file.symlink_metadata().is_ok_and(|file| file.is_file());
     Ok(match sound.filter(|(file, _)| plain(file)) {
-        Some((file, packed)) => Reply::new(200, std::fs::read(file)?, if packed { "audio/flac" } else { "audio/wav" }),
+        Some((file, packed)) => match std::fs::read(file)? {
+            sound if packed && flac::is_silent_to_apple(&sound) => Reply::not_found(), // so the page takes the WAV
+            sound => {
+                let kind = flac::kind(&sound);
+                Reply::new(200, sound, kind)
+            }
+        },
         None => Reply::not_found(),
     })
 }

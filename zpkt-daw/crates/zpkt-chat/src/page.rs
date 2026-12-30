@@ -46,7 +46,7 @@ use zpkt_base::rig::Rig;
 use zpkt_project::runs;
 use zpkt_words::web::{Mount, Reply, Request};
 use zpkt_words::words::BAR;
-use zpkt_words::{No, Row, clock, files, py, rx};
+use zpkt_words::{No, Row, clock, files, flac, py, rx};
 
 use crate::chat::{Chat, Tell, Turn, Who, old_of};
 use crate::words::rows;
@@ -114,7 +114,7 @@ impl Sounds {
             return String::new();
         };
         let at = i128::from(made.mtime()) * 1_000_000_000 + i128::from(made.mtime_nsec());
-        let mark = Sha256::digest(format!("{file}|{at}|{}", made.len()));
+        let mark = Sha256::digest(format!("{}|{file}|{at}|{}", flac::MARK, made.len()));
         let mark: String = mark.iter().take(12).map(|byte| format!("{byte:02x}")).collect();
         let mut all = held(&self.0);
         all.retain(|(own, _)| *own != mark);
@@ -590,7 +590,8 @@ impl Page {
                 let Some(made) = made else {
                     return Ok(error(404, "This sound is not here any more. Reload the page"));
                 };
-                let mut reply = Reply::new(200, made, "audio/flac");
+                let kind = flac::kind(&made);
+                let mut reply = Reply::new(200, made, kind);
                 reply.cache = "private, max-age=86400, immutable";
                 return Ok(reply);
             }

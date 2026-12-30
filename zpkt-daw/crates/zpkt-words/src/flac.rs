@@ -1,7 +1,22 @@
 //! A small FLAC writer: 16 bits a sample, the plain predictors, and nothing to choose. A page plays such a file on a phone,
 //! and it is a third to a half smaller than the WAV. What it packs comes out again to the bit.
+//!
+//! Its heads say all that libFLAC's say. The format allows a file to leave out how large its frames are, and a frame to leave out
+//! its rate. Apple's decoder, the one of every iPhone, read no sample from such a file and called that a success (December 29,
+//! 2026). `afconvert -f WAVE -d LEI16 IN.flac OUT.wav` on a Mac shows whether it reads one.
 
 const BLOCK: usize = 4096;
+
+/// The page gets a WAV instead, of three times the size: for a decoder that reads no FLAC of this file.
+const PLAIN: bool = false;
+/// It is part of a sound's address on the page, since a phone keeps what it got there for a day. So raise a number here whenever
+/// the bytes change that come out of the same samples.
+pub const MARK: &str = if PLAIN { "wav 1" } else { "flac 2" };
+
+/// The sound for a page, whichever way.
+pub fn sent(sides: &[Vec<i16>], rate: u32) -> Vec<u8> {
+    if PLAIN { plain(sides, rate) } else { packed(sides, rate) }
+}
 
 /// Bits, the highest first.
 #[derive(Default)]
@@ -43,12 +58,19 @@ impl Bits {
 /// `sides`: left and right, or up to eight of the same length.
 pub fn packed(sides: &[Vec<i16>], rate: u32) -> Vec<u8> {
     let frames = sides.first().map_or(0, Vec::len);
+    let blocks = (0..frames).step_by(BLOCK).enumerate().map(|(n, begin)| {
+        let end = frames.min(begin + BLOCK);
+        let block = sides.iter().map(|side| side[begin..end].iter().map(|x| i32::from(*x)).collect()).collect();
+        frame(n as u64, block, rate)
+    });
+    let blocks: Vec<Vec<u8>> = blocks.collect();
     let mut bits = Bits { out: b"fLaC".to_vec(), ..Bits::default() };
     bits.put(0x80, 8); // the only block of its kind before the sound
     bits.put(34, 24);
     bits.put(BLOCK as u64, 16);
     bits.put(BLOCK as u64, 16);
-    bits.zeros(48); // how large the frames are: not said
+    bits.put(blocks.iter().map(Vec::len).min().unwrap_or(0) as u64, 24);
+    bits.put(blocks.iter().map(Vec::len).max().unwrap_or(0) as u64, 24);
     bits.put(rate.into(), 20);
     bits.put(sides.len() as u64 - 1, 3);
     bits.put(15, 5);
@@ -56,16 +78,46 @@ pub fn packed(sides: &[Vec<i16>], rate: u32) -> Vec<u8> {
     bits.put(frames as u64 & 0xffff_ffff, 32);
     bits.zeros(128); // no sum of all samples
     let mut out = bits.out;
-    for (n, begin) in (0..frames).step_by(BLOCK).enumerate() {
-        let end = frames.min(begin + BLOCK);
-        let block: Vec<Vec<i32>> =
-            sides.iter().map(|side| side[begin..end].iter().map(|x| i32::from(*x)).collect()).collect();
-        out.extend(frame(n as u64, block));
-    }
+    blocks.iter().for_each(|block| out.extend(block));
     out
 }
 
-fn frame(n: u64, mut block: Vec<Vec<i32>>) -> Vec<u8> {
+/// The same samples as a WAV, for whoever can't read the other.
+pub fn plain(sides: &[Vec<i16>], rate: u32) -> Vec<u8> {
+    let (channels, frames) = (sides.len() as u32, sides.first().map_or(0, Vec::len));
+    let data = channels * frames as u32 * 2;
+    let mut wav = Vec::with_capacity(44 + data as usize);
+    wav.extend(b"RIFF");
+    wav.extend((36 + data).to_le_bytes());
+    wav.extend(b"WAVEfmt ");
+    for word in [16, 1 | (channels << 16), rate, rate * channels * 2, (channels * 2) | (16 << 16)] {
+        wav.extend(word.to_le_bytes());
+    }
+    wav.extend(b"data");
+    wav.extend(data.to_le_bytes());
+    for frame in 0..frames {
+        sides.iter().for_each(|side| wav.extend(side[frame].to_le_bytes()));
+    }
+    wav
+}
+
+/// Written here before December 30, 2026: how large its frames are is not said.
+pub fn is_silent_to_apple(sound: &[u8]) -> bool {
+    sound.starts_with(b"fLaC") && sound.get(12..18).is_some_and(|sizes| sizes.iter().all(|byte| *byte == 0))
+}
+
+/// What a browser is told that these bytes are.
+pub fn kind(sound: &[u8]) -> &'static str {
+    if sound.starts_with(b"RIFF") { "audio/wav" } else { "audio/flac" }
+}
+
+/// How a frame's head names a rate (RFC 9639, 9.1.2). 0: it is the one of the file.
+fn named(rate: u32) -> u64 {
+    let known = [88_200, 176_400, 192_000, 8_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000, 96_000];
+    (1..).zip(known).find(|(_, one)| *one == rate).map_or(0, |(code, _)| code)
+}
+
+fn frame(n: u64, mut block: Vec<Vec<i32>>, rate: u32) -> Vec<u8> {
     let long = block[0].len();
     let mut kind = block.len() as u64 - 1;
     let mut plans: Vec<(Plan, u32)> = block.iter().map(|side| (Plan::of(side, 16), 16)).collect();
@@ -81,12 +133,14 @@ fn frame(n: u64, mut block: Vec<Vec<i32>>) -> Vec<u8> {
     }
     let mut bits = Bits::default();
     bits.put(0xfff8, 16);
-    bits.put(0b0111, 4); // the length of the block stands at the end of this head
-    bits.put(0, 4); // the rate is the one of the file
+    bits.put(if long == BLOCK { 0b1100 } else { 0b0111 }, 4); // 4096, or it stands at the end of this head
+    bits.put(named(rate), 4);
     bits.put(kind, 4);
     bits.put(0b1000, 4); // 16 bits
     counted(&mut bits, n);
-    bits.put(long as u64 - 1, 16);
+    if long != BLOCK {
+        bits.put(long as u64 - 1, 16);
+    }
     let sum = check(&bits.out, 8, 0x07) as u64;
     bits.put(sum, 8);
     for (side, (plan, wide)) in block.iter().zip(&plans) {
@@ -186,5 +240,43 @@ impl Plan {
                 bits.put(x, *rice);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tone(frames: usize) -> Vec<Vec<i16>> {
+        let side = |by: f64| (0..frames).map(|n| ((n as f64 * by).sin() * 9000.0) as i16).collect();
+        vec![side(0.05), side(0.051)]
+    }
+
+    /// What Apple's decoder goes by, as libFLAC writes it.
+    #[test]
+    fn the_heads_say_all_that_there_is_to_say() {
+        for (rate, code) in [(44_100, 0xc9), (48_000, 0xca), (88_200, 0xc1), (96_000, 0xcb), (12_345, 0xc0)] {
+            let made = packed(&tone(BLOCK), rate);
+            assert_eq!((&made[..4], &made[42..45]), (&b"fLaC"[..], &[0xff, 0xf8, code][..]), "{rate}");
+            assert_eq!(u32::from_be_bytes([0, made[18], made[19], made[20]]) >> 4, rate);
+        }
+        let made = packed(&tone(3 * BLOCK + 1000), 44_100);
+        let size = |at: usize| u32::from_be_bytes([0, made[at], made[at + 1], made[at + 2]]) as usize;
+        let begins = |at: &usize| made[*at..].starts_with(&[0xff, 0xf8]) && [0xc9, 0x79].contains(&made[*at + 2]);
+        let begins: Vec<usize> = (42..made.len() - 3).filter(begins).chain([made.len()]).collect();
+        let sizes: Vec<usize> = begins.windows(2).map(|two| two[1] - two[0]).collect();
+        assert_eq!((sizes.len(), made[begins[3] + 2]), (4, 0x79)); // the last one is shorter, and says so
+        assert_eq!((size(12), size(15)), (sizes[3], *sizes.iter().max().unwrap()));
+        assert!(size(12) > 0 && packed(&[vec![], vec![]], 44_100).len() == 42);
+    }
+
+    #[test]
+    fn a_plain_one_is_a_wav() {
+        let made = plain(&tone(100), 48_000);
+        assert_eq!((kind(&made), made.len()), ("audio/wav", 444));
+        let mut made = packed(&tone(100), 48_000);
+        assert!(kind(&made) == "audio/flac" && !is_silent_to_apple(&made));
+        made[12..18].fill(0);
+        assert!(is_silent_to_apple(&made));
     }
 }
