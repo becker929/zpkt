@@ -5,6 +5,7 @@
 //! where the message has some itself, and what was said before counts too.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::LazyLock;
 
 use serde_json::Value;
 use zpkt_base::project::{get, list, text};
@@ -384,6 +385,51 @@ pub fn left_out(song: &Song, asked: &str, roles: &BTreeSet<&str>) -> Vec<String>
     out
 }
 
+/// A word that says what to do, and the edits of which one does it.
+fn asked() -> &'static [(Rx, &'static [&'static str])] {
+    static ASKED: LazyLock<Vec<(Rx, &'static [&'static str])>> = LazyLock::new(|| {
+        const NOT_IT: &str = r"(?i)(?<!don't )(?<!do not )(?<!not )(?<!without )(?<!never )(?<!no )";
+        const SHIFTS: &str = r"\b(?:shift|nudge|slide|move)\b|\bstart(?:s|ing)? (?:\w+ ){0,4}?(?:on|at) (?:the )?(?:down-?beat|up-?beat|beat|bar)\b";
+        let rows: [(&str, &'static [&'static str]); 6] = [
+            (SHIFTS, &["shift", "shift_back", "move", "copy", "repeat", "cut", "group", "ungroup"]),
+            (r"\b(?:copy|duplicate|repeat|loop|replace)\b", &["copy", "repeat", "shift", "move", "cut"]),
+            (r"\bmute\b", &["mute", "cut", "fade_out", "delete"]),
+            (r"\bun-?mute\b", &["unmute"]),
+            (r"\bpan\b", &["pan"]),
+            (r"\bfade\b", &["fade", "fade_in", "fade_out"]),
+        ];
+        rows.into_iter().map(|(says, does)| (Rx::new(format!("{NOT_IT}{says}")), does)).collect()
+    });
+    &ASKED
+}
+
+/// The parts of a message that say plainly what to do, and that no edit does: "unmute vocals. Also shift the two clips". On
+/// December 29, 2026, the quick model made the first half of that, and said nothing of the other.
+pub fn undone(song: &Song, text: &str, edits: &[Edit]) -> Vec<String> {
+    let asks = Rx::at_start(r"(?i)\s*(?:what|which|how|why|when|where|who|is|are|does|do|did)\b");
+    if asks.has(text) {
+        return vec![];
+    }
+    let fader = rx!(r"(?i)\b(?:db|fader|level|volume|louder|quieter|left|right|cent(?:er|re)|pan)\b");
+    let clause = rx!(r"(?i)(?<=[.!?;])\s+|\n+|,?\s+\b(?:and(?: also| then)?|also|then|but)\b\s+");
+    let (parts, whole) = (clause.split(text), without_names(song, text, false));
+    let bare = clause.split(&whole);
+    let parts = if parts.len() == bare.len() { parts } else { bare.clone() }; // the one in the person's words
+    let does = |own: &[&str]| edits.iter().any(|edit| own.iter().any(|does| does_so(edit, does)));
+    let mut out = Vec::new();
+    for (its, part) in bare.iter().zip(parts) {
+        let missing = asked()
+            .iter()
+            .enumerate()
+            .any(|(n, (says, own))| says.has(its) && !does(own) && !(n == 0 && fader.has(its)));
+        if missing {
+            let part = part.trim_matches([' ', ',', '.', ';', '!']);
+            out.push(rx!(r"(?i)\A(?:and|also|then|but)\s+").sub(part, |_| String::new()));
+        }
+    }
+    out
+}
+
 /// What the message is held against.
 struct Asked<'a> {
     message: Message<'a>,
@@ -467,7 +513,7 @@ fn told(checked: Result<(), No>) -> String {
 
 /// An edit of the whole song, though the message, or the one that it goes on from, is about a part of it.
 fn place(message: &Message, edit: &Edit, all: &[&Edit], changed: &[&Edit]) -> String {
-    if py::yes(edit, "bars") {
+    if py::yes(edit, "bars") || py::yes(edit, "placed") {
         return String::new();
     }
     if !message.spots.is_empty() {
@@ -485,7 +531,8 @@ fn place(message: &Message, edit: &Edit, all: &[&Edit], changed: &[&Edit]) -> St
 
 impl Asked<'_> {
     fn bars(&self, edit: &Edit) -> Result<(), No> {
-        let Some((first, last)) = edit.get("bars").and_then(pair) else { return Ok(()) };
+        let bars = edit.get("bars").filter(|_| !py::yes(edit, "placed")).and_then(pair);
+        let Some((first, last)) = bars else { return Ok(()) };
         if self.known.contains(&(first, last)) || self.earlier.iter().any(|one| one.bars((first, last), &[]).is_ok()) {
             return Ok(());
         }

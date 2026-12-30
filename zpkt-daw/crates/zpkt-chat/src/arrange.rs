@@ -61,6 +61,10 @@ impl Kind for Arrange {
         &["repeat"]
     }
 
+    fn clips(&self) -> bool {
+        true
+    }
+
     fn wanted(&self, message: &str, song: &Row, _before: &[Row]) -> bool {
         // "loop it": to do it, and no track's name
         let said = rx!(r"(?i)\bloop (?=(?:bars?|it|that|this|the|my|its)\b)").sub(message, |_| "repeat ".into());

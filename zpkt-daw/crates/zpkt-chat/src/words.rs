@@ -13,12 +13,13 @@ use std::sync::LazyLock;
 use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
 use zpkt_base::json::{PLAIN, dumps};
-use zpkt_base::project::{get, list, text};
+use zpkt_base::project::{get, list, number, text};
 use zpkt_project::knobs::is_plugin;
 use zpkt_project::{names, substitute};
 use zpkt_words::message::Message;
 use zpkt_words::orders::{self, Edit};
 use zpkt_words::rx::Rx;
+use zpkt_words::words::BAR;
 use zpkt_words::{Project, Row, planlog, project, py, rx, say};
 
 use crate::ears::{self, pair, pairs};
@@ -34,7 +35,7 @@ const APART_FROM: usize = 3;
 const SPANS: usize = 12;
 const MOST_NAMES: usize = 24;
 /// Meanings of one message that are offered.
-const MOST_READINGS: usize = 4;
+pub const MOST_READINGS: usize = 4;
 /// Letters of the name of one.
 const LONGEST: usize = 80;
 /// Bars that a card plays at most, where the person listens to so many.
@@ -248,6 +249,86 @@ pub fn question(message: &str, before: &[Row], song: &Row, tells: &[String]) -> 
     let ears = ears.join("\n");
     let now = if ears.is_empty() { message.to_owned() } else { format!("{message}\n({ears})") };
     (earlier.collect(), now)
+}
+
+/// Clips that are told of one track.
+const MOST_CLIPS: usize = 12;
+/// Tracks whose clips are told.
+pub const MOST_TRACKS: usize = 8;
+
+pub fn short_beat(x: f64) -> String {
+    py::g(py::round(x, 3))
+}
+
+/// A beat of the song as bar and beat, both from 1.
+pub fn bar_and_beat(beat: f64) -> (i64, f64) {
+    let beat = py::round(beat, 3);
+    let bar = (beat / BAR).floor();
+    (bar as i64 + 1, py::round(beat - bar * BAR + 1.0, 3))
+}
+
+/// Where the clips of a track begin and end: "Vox: [1,1] to [8,1.19], [69,1] to the end of bar 76". Of many the first and the
+/// last ones.
+pub fn clips_told(project: &Project, name: &str) -> String {
+    let track = project.tracks().iter().find(|t| text(t, "name") == name);
+    let mut some: Vec<&Value> =
+        track.into_iter().flat_map(|t| list(t, "clips")).filter(|clip| !py::truthy(get(clip, "off"))).collect();
+    some.sort_by(|a, b| number(a, "start").total_cmp(&number(b, "start")));
+    let one = |clip: &&Value| {
+        let ((bar, beat), (to, its)) = (bar_and_beat(number(clip, "start")), bar_and_beat(number(clip, "end")));
+        let until =
+            if its == 1.0 { format!("the end of bar {}", to - 1) } else { format!("[{to},{}]", short_beat(its)) };
+        format!("[{bar},{}] to {until}", short_beat(beat))
+    };
+    let mut told: Vec<String> = some.iter().map(one).collect();
+    if told.len() > MOST_CLIPS {
+        let few = MOST_CLIPS / 2;
+        let more = format!("{} more", told.len() - 2 * few);
+        told.splice(few..told.len() - few, [more]);
+    }
+    format!("{name}: {}", if told.is_empty() { "no clips".to_owned() } else { told.join(", ") })
+}
+
+/// Where the clips are, for the tracks that the message is about: those that it names, or else those of the last edit. If there are
+/// neither, those that are heard with a clip in its bars.
+pub fn clips_of(message: &str, project: &Project, song: &Row) -> String {
+    let kind = |name: &str| tracks(song).iter().rfind(|t| text(t, "name") == name).map_or("", |t| text(t, "kind"));
+    let its = checks::song_of(song);
+    let said = Message::new(&its, message);
+    // "starting" is no slip for a track called Strings
+    let hits = said.hits.iter().filter(|hit| !said.text[hit.begin..hit.end].to_lowercase().starts_with("start"));
+    let named: Vec<&str> = hits
+        .flat_map(|hit| hit.names.iter().map(String::as_str))
+        .filter(|name| matches!(kind(name), "audio" | "midi" | "group"))
+        .collect();
+    let lately = song.get("lately").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    let some = if named.is_empty() { lately.filter(|name| !kind(name).is_empty()).collect() } else { named };
+    let mut names: Vec<String> = Vec::new();
+    for name in some {
+        names.extend(if kind(name) == "group" { members(song, name) } else { vec![name.to_owned()] });
+    }
+    if names.is_empty() && !rx!(r"(?i)\bclips?\b|\bcopies\b").has(message) {
+        return String::new(); // all of a part of the song: the bars are enough for that
+    }
+    if names.is_empty() {
+        let mut spans = places(message);
+        let one = rx!(r"(?i)\b(?:bar|measure) (\d+)\b").all(message);
+        spans.extend(one.iter().filter_map(|m| py::digits(m.at(1)).parse().ok()).map(|bar: i64| (bar, bar)));
+        let (first, last) = spans.into_iter().find(|(a, b)| 1 <= *a && a <= b).unwrap_or((1, bars_of(song)));
+        let there = |t: &&Value| py::truthy(get(t, "heard")) && ears::within(get(t, "plays"), first, last);
+        names = tracks(song).iter().filter(there).map(|t| text(t, "name").to_owned()).collect();
+    }
+    let mut seen = HashSet::new();
+    names.retain(|name| seen.insert(name.clone()) && matches!(kind(name), "audio" | "midi"));
+    let mut lines = vec!["THE CLIPS now, each from [bar, beat] to where it ends:".to_owned()];
+    lines.extend(names.iter().take(MOST_TRACKS).map(|name| clips_told(project, name)));
+    if names.is_empty() {
+        lines.push("none".into());
+    }
+    if names.len() > MOST_TRACKS {
+        lines.push(format!("and {} more tracks with clips", names.len() - MOST_TRACKS));
+    }
+    lines.join("\n")
 }
 
 fn written(edits: &[Edit], tells: &[String]) -> String {
@@ -478,15 +559,9 @@ pub fn edits_of(raw: &Edit, song: &Row) -> Result<Vec<Edit>, Wrong> {
     Ok(out)
 }
 
-/// A bus has no clips. So where one is to be copied, moved or cut, it is done with each track that plays into it there.
-fn of_a_bus(edit: Edit, song: &Row) -> Vec<Edit> {
+/// The tracks that play into a bus, also by way of another one.
+pub fn members(song: &Row, bus: &str) -> Vec<String> {
     let row = |name: &str| tracks(song).iter().rfind(|t| text(t, "name") == name);
-    let bus = track_of(&edit);
-    if !matches!(edit.get("do").and_then(Value::as_str), Some("copy" | "move" | "cut"))
-        || row(bus).is_none_or(|t| text(t, "kind") != "group")
-    {
-        return vec![edit];
-    }
     let inside = |name: &str| {
         let (mut name, mut seen) = (name, HashSet::new());
         while let Some(t) = row(name).filter(|_| seen.insert(name)) {
@@ -497,20 +572,32 @@ fn of_a_bus(edit: Edit, song: &Row) -> Vec<Edit> {
         }
         false
     };
-    let (first, last) = edit.get("bars").and_then(pair).unwrap_or((1, bars_of(song)));
-    let mut names: Vec<&str> = Vec::new();
+    let mut names: Vec<String> = Vec::new();
     for name in tracks(song).iter().map(|t| text(t, "name")) {
-        let there = row(name).is_some_and(|t| ears::within(get(t, "plays"), first, last));
-        if there && inside(name) && !names.contains(&name) {
-            names.push(name);
+        if inside(name) && !names.iter().any(|own| own == name) {
+            names.push(name.to_owned());
         }
     }
-    let one = |name: &&str| {
+    names
+}
+
+/// A bus has no clips. So where one is to be copied, moved or cut, it is done with each track that plays into it there.
+fn of_a_bus(edit: Edit, song: &Row) -> Vec<Edit> {
+    let row = |name: &str| tracks(song).iter().rfind(|t| text(t, "name") == name);
+    let bus = track_of(&edit);
+    if !matches!(edit.get("do").and_then(Value::as_str), Some("copy" | "move" | "cut"))
+        || row(bus).is_none_or(|t| text(t, "kind") != "group")
+    {
+        return vec![edit];
+    }
+    let (first, last) = edit.get("bars").and_then(pair).unwrap_or((1, bars_of(song)));
+    let there = |name: &String| row(name).is_some_and(|t| ears::within(get(t, "plays"), first, last));
+    let one = |name: String| {
         let mut one = edit.clone();
-        one.insert("track".into(), (*name).into());
+        one.insert("track".into(), name.into());
         one
     };
-    let some: Vec<Edit> = names.iter().map(one).collect();
+    let some: Vec<Edit> = members(song, bus).into_iter().filter(there).map(one).collect();
     if some.is_empty() { vec![edit] } else { some }
 }
 
@@ -723,8 +810,8 @@ fn named<'a>(name: &str, song: &'a Row) -> Vec<&'a Value> {
         return vec![exact];
     }
     let bare = |name: &str| name.trim().to_lowercase();
-    let near: Vec<&Value> = tracks(song).iter().filter(|t| bare(text(t, "name")) == bare(name)).collect();
-    if near.len() == 1 { near } else { vec![] }
+    let by = |field: &str| tracks(song).iter().filter(|t| bare(text(t, field)) == bare(name)).collect::<Vec<_>>();
+    ["name", "was"].into_iter().map(by).find(|some| some.len() == 1).unwrap_or_default()
 }
 
 fn nobody(who: &Value) -> String {

@@ -59,7 +59,7 @@ use crate::offline::{self, Server};
 use crate::openrouter::{self, CAREFUL, Door, Failed, Mind, QUICK};
 use crate::sound::{Sound, cut};
 use crate::words::{self, Meaning, Said, in_plain, rows, track_of, tried};
-use crate::{Wrong, checks, ears, heard, hears, order, play, solo, tracks};
+use crate::{Wrong, beats, checks, ears, heard, hears, order, play, solo, tracks};
 
 /// Earlier messages that go along.
 const BEFORE: usize = 8;
@@ -78,6 +78,7 @@ const USUAL: usize = 3;
 /// The names of the song as it was, beside versions and beside a clear edit.
 pub const OLD: [&str; 2] = ["now", "before"];
 const PROJECT: &str = "project.json";
+const UNDONE: &str = "no edit was made for this part, and the model didn't say why";
 /// How often the model may ask something of the song before it answers.
 const MOST_LOOKS: usize = 4;
 /// A sound that is as good as none (-60 dB).
@@ -544,10 +545,13 @@ impl<W: Into<Wrong>> From<W> for Stop {
 }
 
 /// An edit that could not be made.
+#[derive(Default)]
 struct Bad {
     edit: String,
     why: String,
     never: bool,
+    /// The model said nothing of it (`undone`).
+    silent: bool,
 }
 
 impl Bad {
@@ -735,7 +739,18 @@ impl Chat {
         let mut state = words::state(project);
         let bars = state.get("bars").and_then(Value::as_i64).unwrap_or(1);
         state.insert("sections".into(), self.book.parts_named(bars).into());
+        let lately = self.before(&state).iter().rev().map(|turn| rows(turn, "edits")).find(|edits| !edits.is_empty());
+        let lately = once(lately.iter().flatten().map(|edit| track_of(edit).to_owned()));
+        let moved: Vec<Row> = self.book.turns().into_iter().filter(stands).collect();
+        let moved = beats::last_moved(&moved).map(|moved| tracks::with_names_of_now(&[moved], &state));
+        state.insert("lately".into(), json!(lately)); // for "those clips" (`crate::beats`)
+        state.insert("moved".into(), moved.map_or(Value::Null, |moved| json!(moved[0])));
         state
+    }
+
+    /// The conversation so far, with each track by the name that it has now.
+    fn before(&self, state: &Row) -> Vec<Row> {
+        tracks::with_names_of_now(&self.book.conversation(), state)
     }
 
     /// The kinds of edits beside the plain ones that this message needs, mostly none.
@@ -745,7 +760,7 @@ impl Chat {
 
     /// What is asked: the song, and the messages of each question that this message becomes.
     fn question(&self, message: &str, project: &Project, state: &Row, needs: &Needed) -> (String, Vec<Vec<Said>>) {
-        let before = self.book.conversation();
+        let before = self.before(state);
         let (earlier, mut now) = words::question(message, &before, state, &self.rig.daw_chat_tells);
         let bars = state.get("bars").and_then(Value::as_i64).unwrap_or(1);
         now += &heard::also_asked(message, state, (1, bars));
@@ -1170,7 +1185,7 @@ impl Chat {
             texts = self.ask(turn, minds, &song, std::slice::from_ref(&asked))?;
             read = self.read(&texts, project, needs, vec![]);
         }
-        let (meant, mut far) = (words::readings(&texts), Vec::new());
+        let (meant, mut far) = (needs.readings(&turn.message, words::readings(&texts)), Vec::new());
         texts.clone_from(&meant[0].1);
         let one = checks::of_all(&turn.message) || !checks::kinds_muted(&turn.message, state).is_empty();
         if several && meant.len() > 1 && !one {
@@ -1184,9 +1199,17 @@ impl Chat {
                 read = self.read(&texts, project, needs, vec![]);
             }
         }
+        if !read.made.is_empty() && read.said.is_empty() && read.wrong.is_empty() {
+            // half a message, dropped in silence. Unless there is a reason, which the person gets
+            let edits: Vec<Edit> = read.made.iter().map(|(_, edit)| edit.clone()).collect();
+            if left_out(&turn.message, &edits, "", &[], state).iter().all(|row| row["why"] == UNDONE) {
+                read.wrong = undone(&turn.message, &edits, state);
+            }
+        }
         if read.wrong.iter().any(|bad| !bad.never) && is_quick(minds) {
             self.again(turn, &mut read, &texts, asking, &song, asked)?; // the stronger one puts it right, once
         }
+        read.wrong.retain(|bad| !bad.silent); // `left_out` looks once more, at all that is made
         let mut made = as_said(&turn.message, std::mem::take(&mut read.made), project, state);
         let edits = |made: &[(Edit, Edit)]| made.iter().map(|(_, edit)| edit.clone()).collect::<Vec<_>>();
         let on = checks::all_on(&turn.message, project, &edits(&made));
@@ -1315,7 +1338,10 @@ impl Chat {
         };
         let edits: Vec<Edit> = read.made.iter().map(|(_, edit)| edit.clone()).collect();
         let (now, ahead) = tried(asking.project, &edits)?;
-        let new = self.read(&more, &now, asking.needs, ahead);
+        let mut new = self.read(&more, &now, asking.needs, ahead);
+        if read.wrong[0].silent {
+            new.made.retain(|(_, edit)| !edits.iter().any(|made| same(edit, made))); // it may send those again
+        }
         if !new.said.is_empty() {
             read.said = new.said;
         }
@@ -1400,14 +1426,10 @@ impl Chat {
         let (message, one_of) = asked;
         let into: HashMap<String, String> =
             words::tracks(state).iter().map(|t| (text(t, "name").to_owned(), text(t, "into").to_owned())).collect();
-        // a new track has a name of its own, and nobody has to say where an edit of another kind begins to sound
+        // a new track has a name of its own
         let known: Vec<usize> = (0..made.len()).filter(|n| into.contains_key(track_of(&made[*n].1))).collect();
         let plain = |(raw, edit): &(Edit, Edit)| {
-            let mut edit = edit.clone();
-            if kinds::of(&edit).is_some() {
-                edit.shift_remove("goal");
-            }
-            (raw.clone(), edit)
+            (raw.clone(), kinds::of(edit).map_or_else(|| edit.clone(), |kind| kind.checked(raw, edit)))
         };
         let some: Vec<(Edit, Edit)> = known.iter().map(|n| plain(&made[*n])).collect();
         let mut song = checks::song_of(state);
@@ -1438,7 +1460,7 @@ impl Chat {
         for text in &words::readings(texts)[0].1 {
             let (found, own, broken) = words::read(text);
             said.extend(Some(own).filter(|own| !own.is_empty()));
-            let unread = |edit| Bad { edit, why: "this could not be read".into(), never: false };
+            let unread = |edit| Bad { edit, why: "this could not be read".into(), ..Bad::default() };
             out.wrong.extend(broken.into_iter().map(unread));
             for raw in found {
                 let kind = needs.takes(&raw);
@@ -1453,7 +1475,7 @@ impl Chat {
                 };
                 let some = some.unwrap_or_else(|why| {
                     let edit = py::first(&py::dumps(&Value::Object(raw.clone())), 300).to_owned();
-                    out.wrong.push(Bad { edit, why: why.why, never: why.never });
+                    out.wrong.push(Bad { edit, why: why.why, never: why.never, silent: false });
                     vec![]
                 });
                 let long = now.end_beat();
@@ -1470,7 +1492,7 @@ impl Chat {
                         Err(why) => {
                             let plain = py::dumps(&Value::Object(words::plainly(&edit)));
                             let edit = py::first(&plain, 300).to_owned();
-                            out.wrong.push(Bad { edit, why: why.why, never: why.never });
+                            out.wrong.push(Bad { edit, why: why.why, never: why.never, silent: false });
                         }
                     }
                 }
@@ -2297,7 +2319,17 @@ fn left_out(message: &str, edits: &[Edit], said: &str, wrong: &[Bad], state: &Ro
             out.push(doubt(name, "this song has no such track".into()));
         }
     }
+    if !edits.is_empty() && said.is_empty() && out.is_empty() {
+        out.extend(undone(message, edits, state).into_iter().map(|bad| doubt(bad.edit, UNDONE.into())));
+    }
     out
+}
+
+/// The parts of a message that no edit does, though the model said nothing of them.
+fn undone(message: &str, edits: &[Edit], state: &Row) -> Vec<Bad> {
+    let why = "you sent no edit for this part of the message, and no word about it. Send its edits, or say in one sentence why not";
+    let parts = checks::undone(&checks::song_of(state), message, edits);
+    parts.into_iter().map(|edit| Bad { edit, why: why.into(), never: false, silent: true }).collect()
 }
 
 fn version(name: &str, edits: &[Edit], asking: &Asking, doubts: &[Row]) -> Result<Row, Wrong> {
