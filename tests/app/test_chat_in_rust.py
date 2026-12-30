@@ -60,7 +60,10 @@ def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     model = OpenRouter(of_python.answer)
     pages = Pages({"ZPKT_CHAT_STAND_IN": str(model.server.server_address[1])})
     find = SimpleNamespace(find=lambda _mark: tmp_path)
-    yield SimpleNamespace(url=pages.url, page=SimpleNamespace(sounds=find), model=model)
+    app = SimpleNamespace(url=pages.url, page=SimpleNamespace(sounds=find), model=model)
+    save = lambda song, name: of_python.ask(app, "/save", {"song": song, "name": name})  # noqa: E731
+    app.page.talk = lambda song: SimpleNamespace(save=lambda name: save(song, name))
+    yield app
     pages.end()
     model.close()
     config.rig.cache_clear()
@@ -141,6 +144,47 @@ def test_the_page_notices_that_the_phone_paused_the_sound(app: Any, browser: Any
 @of_the_port
 def test_a_tap_on_play_makes_a_new_connection_to_the_speaker(app: Any, browser: Any) -> None:
     of_python.test_a_tap_on_play_makes_a_new_connection_to_the_speaker(app, browser)
+
+
+ON_THE_PAGE = [
+    "test_bars_that_you_ask_for_play_in_the_open_card",
+    "test_each_meaning_of_a_message_has_its_name_before_the_pick",
+    "test_each_track_alone_has_a_key",
+    "test_tracks_alone_go_one_after_another",
+    "test_the_song_is_a_tab_beside_the_chat",
+    "test_the_song_tab_follows_an_edit_its_undo_and_a_version",
+    "test_the_music_goes_on_when_you_come_back_from_another_app",
+    "test_a_clock_that_stands_still_is_no_sound",
+    "test_a_sound_that_the_phone_cut_is_asked_for_again",
+]
+
+
+@of_the_port
+@pytest.mark.browser
+@pytest.mark.parametrize("name", ON_THE_PAGE)
+def test_the_page_does_the_same(app: Any, browser: Any, name: str) -> None:
+    getattr(of_python, name)(app, browser)
+
+
+@of_the_port
+@pytest.mark.browser
+def test_a_song_of_many_tracks_can_be_read_on_a_phone(app: Any, browser: Any) -> None:
+    of_python.test_a_song_of_many_tracks_can_be_read_on_a_phone(app, browser, 56)
+
+
+@of_the_port
+def test_the_answer_plays_what_you_listen_to(app: Any) -> None:
+    of_python.test_the_answer_plays_what_you_listen_to(app)
+
+
+@of_the_port
+def test_the_sounds_of_tracks_alone_are_the_pages(app: Any) -> None:
+    of_python.test_the_sounds_of_tracks_alone_are_the_pages(app)
+
+
+@of_the_port
+def test_the_whole_song_is_told_and_only_when_it_changed(app: Any) -> None:
+    of_python.test_the_whole_song_is_told_and_only_when_it_changed(app)
 
 
 # ---- what is no port: these hold whatever Python's chat has meanwhile ------------------------------------------------------

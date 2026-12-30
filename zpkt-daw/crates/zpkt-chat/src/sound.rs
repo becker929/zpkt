@@ -35,6 +35,17 @@ impl Sound {
         self
     }
 
+    /// The loudest sample.
+    pub fn peak(&self) -> f32 {
+        self.sides.iter().flatten().fold(0.0, |most, x| x.abs().max(most))
+    }
+
+    /// Divided by this.
+    pub fn quieter(mut self, by: f32) -> Sound {
+        self.sides.iter_mut().flatten().for_each(|x| *x /= by);
+        self
+    }
+
     /// Written under another name first, so that nobody ever plays half of it.
     pub fn write(mut self, file: &Path) -> zpkt_base::Result<()> {
         let n = self.long().min((0.02 * f64::from(self.rate)) as usize);

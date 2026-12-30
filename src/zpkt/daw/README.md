@@ -743,6 +743,7 @@ kinds of edits come to Python first, and are ported in one go.
 - `zpkt daw chat` starts Python's chat wherever a Python can be started. With `daw_chat_rust = true` in `rig.toml`, or with
   `ZPKT_PYTHON=off`, the one in Rust answers.
 - Both read and write the same conversations and settings, and tell the model the same. So you can go back at any time.
+- One part isn't ported: the wider view of the song (`chat_sees.py`). It is off unless `daw_chat_tells` names a part of it.
 
 - `tests/daw/test_chat_in_rust.py` holds the two against each other: every sentence of the tests, the edits, and whole
   conversations with a made-up model. It steps aside while Python's files are newer than the ported ones.

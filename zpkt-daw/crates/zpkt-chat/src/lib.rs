@@ -2,8 +2,10 @@
 //!
 //! [`chat`] is the conversation, [`page`] its page and [`cli`] its command. [`words`] is what the model reads and writes,
 //! [`checks`] holds its edits against the message, [`ears`] knows what is heard where, and [`kinds`] is where a new kind of
-//! edit joins: [`arrange`], [`punch`] and [`knobs`] are three. [`hears`] answers questions about the sound. [`openrouter`] is the only way out of this machine, [`offline`] what is done without it. [`home`] has the
-//! homepage, and starts zpkt's app when one of its pages is opened.
+//! edit joins: [`arrange`], [`punch`], [`knobs`] and [`tracks`] are four. [`hears`] answers questions about the sound. Some messages need no model at
+//! all: [`play`], [`solo`] and [`heard`] say which. [`order`] knows who "the third" is. [`openrouter`] is the only way out of this
+//! machine, [`offline`] what is done without it. [`timeline`] is the song as the page draws it. [`home`] has the homepage, and
+//! starts zpkt's app when one of its pages is opened.
 //!
 //! Each does what the Python module of its name does (`zpkt.daw.chat`, `chat_words`, `chat_checks` and so on).
 
@@ -12,15 +14,21 @@ pub mod chat;
 pub mod checks;
 pub mod cli;
 pub mod ears;
+pub mod heard;
 pub mod hears;
 pub mod home;
 pub mod kinds;
 pub mod knobs;
 pub mod offline;
 pub mod openrouter;
+pub mod order;
 pub mod page;
+pub mod play;
 pub mod punch;
+pub mod solo;
 pub mod sound;
+pub mod timeline;
+pub mod tracks;
 pub mod words;
 
 use zpkt_words::No;

@@ -16,7 +16,7 @@ use zpkt_words::{Project, Row, py};
 
 use crate::openrouter::{CAREFUL, Mind, QUICK};
 use crate::sound::Sound;
-use crate::{Wrong, arrange, knobs, punch};
+use crate::{Wrong, arrange, knobs, punch, tracks};
 
 const MORE: &str = "For this message there are more edits than those above. The same rules hold for them.";
 
@@ -66,6 +66,10 @@ pub trait Kind: Sync {
     fn doubt(&self, _message: &str, _raw: &Edit, _edit: &Edit, _project: &Project) -> String {
         String::new()
     }
+    /// What the person has to say yes to before it is made, or "". For what they would miss.
+    fn asks(&self, _edit: &Edit, _project: &Project) -> String {
+        String::new()
+    }
     /// The edit as it stands in the conversation, for the messages after it. Short.
     fn told(&self, edit: &Edit) -> Edit {
         edit.clone()
@@ -86,7 +90,7 @@ pub trait Kind: Sync {
 
 /// All kinds there are.
 pub fn every() -> &'static [&'static dyn Kind] {
-    &[&arrange::Arrange, &punch::Punch, &knobs::Knobs]
+    &[&arrange::Arrange, &punch::Punch, &knobs::Knobs, &tracks::Tracks]
 }
 
 /// The kind that an edit is of, None for the plain ones.
@@ -157,6 +161,12 @@ pub fn lines(project: &Project, edit: &Edit) -> Result<Option<Vec<String>>, Wron
         }
         None => Ok(Some(made)),
     }
+}
+
+/// What the person has to say yes to before these edits are made, or "".
+pub fn asks(project: &Project, edits: &[Edit]) -> String {
+    let whys = edits.iter().filter_map(|edit| Some(of(edit)?.asks(edit, project)));
+    whys.filter(|why| !why.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
 pub fn plain(edit: &Edit) -> Option<String> {
