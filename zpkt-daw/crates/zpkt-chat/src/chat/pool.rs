@@ -766,13 +766,6 @@ impl Chat {
         if offered.is_empty() && simple && self.may_make(place)? {
             return self.makes(place, &mut own, edits, base, tell, began);
         }
-        if moves && hears {
-            self.reply(place, |reply| {
-                let said = py::said(reply, "said");
-                let how = "This would change the song, so it waits for your pick. Only to hear bars again, type \"loop bars 9 to 16\".";
-                reply.insert("said".into(), format!("{said} {how}").trim().into());
-            });
-        }
         let mut new = offered;
         if new.is_empty() {
             let edits = that_change(edits);
@@ -783,6 +776,13 @@ impl Chat {
             new.extend(row.as_object().cloned());
         }
         let keys = self.add_to_the_pool(place, new, base, tell)?;
+        if moves && hears && !keys.is_empty() {
+            self.reply(place, |reply| {
+                let said = py::said(reply, "said");
+                let how = "This would change the song, so it waits for your pick. Only to hear bars again, type \"loop bars 9 to 16\".";
+                reply.insert("said".into(), format!("{said} {how}").trim().into());
+            });
+        }
         drop(one); // from here on a pick needn't wait
         let _line = locked(&self.asks.line);
         self.heard_in_turn(place, &keys, (base, state, sees), tell, began)?;
