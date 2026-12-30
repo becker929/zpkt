@@ -11,7 +11,7 @@ edit of zpkt.daw.orders may be of these kinds too, and `who` says who can make e
     {"do": "device_off", "track": "Kick", "device": "Comp"}             and "device_on"
     {"do": "draw", "track": "Lead", "what": "level", "bars": [9, 16]}   a move that is drawn over time
     {"do": "agent", "wants": "a new part", "part": "add a riser"}       in a person's words: what is asked for, not how
-    {"do": "remove", "track": "Pad", "device": "Reverb"}                a track or a device is gone: zpkt daw cannot yet
+    {"do": "remove", "track": "Pad", "device": "Reverb"}                a track or a device is gone: no step of a plan yet
 
 An edit that came from an edit line of zpkt daw (zpkt.daw.edits, zpkt.daw.parts) keeps it as `line`, and can be made
 again. The others say what was done, and an agent has to work out how.

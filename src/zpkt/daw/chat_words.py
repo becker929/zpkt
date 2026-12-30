@@ -97,6 +97,9 @@ def state(project: Project) -> Row:
         t["heard"], t["hush"], t["empty"] = chat_ears.spans(ears["bars"]), ears["why"], ears["empty"]
     for t, names in zip(song["tracks"], substitute.plugs(project), strict=True):
         t["plugs"] = names  # for zpkt.daw.chat_knobs. `told` leaves them out: they stay on this machine
+    for t, track in zip(song["tracks"], project.tracks, strict=True):
+        if "was" in track:
+            t["was"] = track["was"]  # for zpkt.daw.chat_tracks
     return song
 
 

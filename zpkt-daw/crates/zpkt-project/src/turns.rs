@@ -40,7 +40,7 @@ struct Spot {
 fn spots(project: &Project, track: &Value, key: &str) -> Result<Vec<Spot>> {
     let devices = list(track, "devices");
     let stands = |at: usize| -> Result<Vec<Spot>> {
-        let made = substitute::plugins_for(project, text(track, "name"), &devices[at])?;
+        let made = substitute::plugins_for(project, track, &devices[at])?;
         let spot = |device: Value| Spot { place: format!("/devices/{at}"), of: get(&device, "index").as_i64(), device };
         Ok(made.into_iter().map(spot).collect())
     };

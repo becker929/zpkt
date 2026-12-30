@@ -197,6 +197,7 @@ class Track(TypedDict):
     flags: list[str]  # what the importer could not carry over
     pre: NotRequired[bool]  # of a return: it takes what is sent to it before the sender's fader
     added: NotRequired[bool]  # made in the project (zpkt.daw.parts): the set has no such track
+    was: NotRequired[str]  # what the Live set calls it, when it got another name in the project (edits.NAMES)
     bare: NotRequired[bool]  # its instrument was taken off in the project: its notes are silent
     clips_edited: NotRequired[bool]  # its clips are no longer the set's own (edits.arrange)
     moves: NotRequired[dict[str, list[list[Any]]]]  # its fader, balance and switch as the song goes, by name

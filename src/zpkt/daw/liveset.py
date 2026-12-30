@@ -26,6 +26,7 @@ whether Live loads the file as it stands is not known until somebody opens it th
 from __future__ import annotations
 
 import copy
+import re
 import shutil
 import tempfile
 import xml.etree.ElementTree as ET
@@ -647,6 +648,8 @@ class Writer(livepatch.Builder):
         missing = [t["name"] for t in tracks if not t.get("added") and t["id"] not in self.by_id]
         if missing:
             raise ProjectError(f"the set has no track for {', '.join(missing)}: import it again")
+        if some := [line for line in self.project.data.get("edits", []) if OTHER_TRACKS.match(line)]:
+            raise ProjectError(f"export-set can't write other groups or fewer tracks yet: {some[0]}")
         order: list[ET.Element] = []
         own: dict[int, dict[int, ET.Element]] = {}
         for track in tracks:
@@ -656,6 +659,10 @@ class Writer(livepatch.Builder):
                 self.by_id[track["id"]] = elem
             else:
                 elem = self.by_id[track["id"]]
+                if "was" in track:
+                    _set(elem, "Name/EffectiveName", track["name"])
+                    _set(elem, "Name/UserName", track["name"])
+                    self._count("names")
             self._mixer(elem, track)
             own[track["id"]] = self._devices(elem, track)
             if track.get("clips_edited") and track["kind"] in ("audio", "midi"):
@@ -670,7 +677,9 @@ class Writer(livepatch.Builder):
             self.tracks.append(elem)  # Live refuses a set whose returns are not last
         if substitutes:
             for row in substitute.table(self.project):
-                track = next((t for t in tracks if t["name"] == row["track"]), None)
+                if row["track"] in self.project.data.get("deleted", []):
+                    continue
+                track = substitute.in_set(self.project, row["track"])
                 if track is None:
                     self.left.append(f"{row['track']}: no such track; its substitute was left out")
                     continue
@@ -703,6 +712,7 @@ def export(
 
 # ---- reading it back -------------------------------------------------------------------------------------------------
 
+OTHER_TRACKS = re.compile(r"\+group\s|-(?:group|tracks?|empty)\b|[^/@=]+\.group=")
 TRACK_KEYS = ("id", "name", "kind", "group", "out", "volume", "pan", "on", "sends", "flags", "moves", "pre")
 DEVICE_KEYS = ("kind", "tag", "name", "on", "role", "native", "state", "controller", "path", "key", "automated")
 
@@ -724,7 +734,7 @@ def _expected(project: Project, substitutes: bool, left: Sequence[str]) -> Proje
         if not any(line.startswith(f"{row['track']}: {row['tag']} at {row['index']}") for line in left)
     ]
     for row in wanted:
-        track = next((t for t in kept.data["tracks"] if t["name"] == row["track"]), None)
+        track = substitute.in_set(kept, row["track"])
         at = next((i for i, d in enumerate(track["devices"]) if d["index"] == row["index"]), None) if track else None
         if track is None or at is None:
             continue

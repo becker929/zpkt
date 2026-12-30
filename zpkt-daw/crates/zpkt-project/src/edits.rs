@@ -12,7 +12,7 @@ use zpkt_base::{Error, Project, Result};
 use crate::importer::{order, sort_notes, sorted};
 use crate::py::{self, Num};
 use crate::xml::Tree;
-use crate::{importer, notes, parts, song, turns};
+use crate::{importer, names, notes, parts, song, turns};
 use zpkt_base::plan;
 
 pub const AS_IS: &str = "as is";
@@ -472,7 +472,7 @@ fn on_or_off(word: &str) -> std::result::Result<Value, Bad> {
     switch(word).map(Value::Bool).map_err(Bad::Said)
 }
 
-fn object(value: &mut Value) -> &mut Map<String, Value> {
+pub(crate) fn object(value: &mut Value) -> &mut Map<String, Value> {
     if !value.is_object() {
         *value = json!({});
     }
@@ -727,6 +727,9 @@ pub fn arranges(line: &str) -> Option<(&str, &str)> {
 /// Make one edit in the project's data. Answers the line as it is kept: one that makes the same again.
 pub fn change(project: &mut Project, line: &str) -> Result<String> {
     let line = py::strip(line);
+    if names::is_one(line) {
+        return names::change(project, line);
+    }
     if let Some((track, rest, value)) = device_line(line)
         && let Some(at) = named(project, track)
     {
@@ -856,7 +859,12 @@ pub fn variants<V: AsRef<str>, W: AsRef<str>>(vary: &[V], variant: &[W]) -> Resu
         }
     }
     for line in out.iter().flat_map(|(_, lines)| lines) {
-        if !(line.starts_with("bars=") || ARRANGE.is_match(line) || parts::is_part(line) || DRAW.is_match(line)) {
+        if !(line.starts_with("bars=")
+            || names::is_one(line)
+            || ARRANGE.is_match(line)
+            || parts::is_part(line)
+            || DRAW.is_match(line))
+        {
             parse(line)?;
         }
     }

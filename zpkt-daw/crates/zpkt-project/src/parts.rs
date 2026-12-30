@@ -72,7 +72,7 @@ fn named(project: &Project, line: &str, name: &str) -> Result<usize> {
 }
 
 /// The track and, for a group, everything in it (members of members too), as they stand in the project.
-fn family(project: &Project, at: usize) -> Vec<usize> {
+pub(crate) fn family(project: &Project, at: usize) -> Vec<usize> {
     let (mut out, mut ids) = (vec![at], vec![id(&project.tracks()[at])]);
     for (k, track) in project.tracks().iter().enumerate() {
         let inside = track["group"].as_i64().is_some_and(|group| ids.contains(&group));
