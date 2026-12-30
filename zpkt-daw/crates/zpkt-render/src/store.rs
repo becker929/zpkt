@@ -423,8 +423,18 @@ mod tests {
             assert_eq!(norm[0].len(), expected_len);
             assert_eq!(norm[1].len(), expected_len);
 
-            let g_l = match rng.range(6) { 0 => 0.0, 1 => f64::NAN, 2 => f64::INFINITY, _ => 0.5 + (rng.range(10) as f64) * 0.25 };
-            let g_r = match rng.range(6) { 0 => 0.0, 1 => f64::NAN, 2 => f64::NEG_INFINITY, _ => 0.5 + (rng.range(10) as f64) * 0.25 };
+            let g_l = match rng.range(6) {
+                0 => 0.0,
+                1 => f64::NAN,
+                2 => f64::INFINITY,
+                _ => 0.5 + (rng.range(10) as f64) * 0.25,
+            };
+            let g_r = match rng.range(6) {
+                0 => 0.0,
+                1 => f64::NAN,
+                2 => f64::NEG_INFINITY,
+                _ => 0.5 + (rng.range(10) as f64) * 0.25,
+            };
             let res = apply_link_gains(&mut sound, g_l, g_r);
             if !g_l.is_finite() || g_l == 0.0 || !g_r.is_finite() || g_r == 0.0 {
                 assert!(res.is_err());

@@ -470,7 +470,9 @@ mod tests {
     fn regression_truncated_aiff_and_bad_npy_magic_and_ragged_sides() {
         // Truncated AIFF where SSND chunk starts with data > long must not underflow.
         let truncated_aiff = b"FORM\x00\x00\x00\x10AIFFSSND\x00\x00\x00\x00";
-        assert!(parse_layout(Path::new("bad.aiff"), &mut Cursor::new(truncated_aiff), truncated_aiff.len() as u64).is_err());
+        assert!(
+            parse_layout(Path::new("bad.aiff"), &mut Cursor::new(truncated_aiff), truncated_aiff.len() as u64).is_err()
+        );
 
         // Non-NUMPY magic must be rejected even if the dictionary text looks valid.
         let fake_head = *b"NOTNPY\x01\x00\x36\x00";
@@ -548,8 +550,7 @@ mod tests {
         // Fuzz wav_head_at, wav_peaks, wav_frames, encode_npy_head on ragged & boundary f32 slices
         for _ in 0..1_000 {
             let channels = rng.usize(5);
-            let owned: Vec<Vec<f32>> =
-                (0..channels).map(|_| (0..rng.usize(16)).map(|_| rng.f32()).collect()).collect();
+            let owned: Vec<Vec<f32>> = (0..channels).map(|_| (0..rng.usize(16)).map(|_| rng.f32()).collect()).collect();
             let refs: Vec<&[f32]> = owned.iter().map(Vec::as_slice).collect();
             let frames = min_frames(&refs);
             let head = wav_head_at(&refs, (rng.next_u64() as u32).max(1), rng.next_u64() as u32);

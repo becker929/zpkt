@@ -97,10 +97,7 @@ pub fn parse_toml(text: &str, label: &str) -> Result<toml::Table> {
 
 /// Keys in `held` that this version of zpkt does not recognize (excluding legacy `plans_dir`).
 pub fn unknown_keys(held: &toml::Table) -> Vec<String> {
-    held.keys()
-        .filter(|key| *key != "plans_dir" && !DEFAULTS.iter().any(|(known, _)| key == known))
-        .cloned()
-        .collect()
+    held.keys().filter(|key| *key != "plans_dir" && !DEFAULTS.iter().any(|(known, _)| key == known)).cloned().collect()
 }
 
 /// Format a single TOML value into the string representation used by rig settings.
@@ -136,8 +133,7 @@ pub fn parse_switch(key: &str, raw: &str) -> Result<bool> {
 
 /// Parse a daily dollar budget: must be a finite, non-negative number.
 pub fn parse_dollars(raw: &str) -> Result<f64> {
-    let value: f64 =
-        raw.trim().parse().map_err(|_| Error(format!("daw_chat_dollars is a number, not {raw:?}")))?;
+    let value: f64 = raw.trim().parse().map_err(|_| Error(format!("daw_chat_dollars is a number, not {raw:?}")))?;
     if !value.is_finite() || value < 0.0 {
         return Err(Error(format!("daw_chat_dollars is a finite non-negative number, not {raw:?}")));
     }
@@ -157,11 +153,7 @@ pub fn resolve_ask_dir(
     old_exists: bool,
     default_exists: bool,
 ) -> PathBuf {
-    if raw == DEFAULT_ASK_DIR && old_exists && !default_exists {
-        old_path
-    } else {
-        default_path
-    }
+    if raw == DEFAULT_ASK_DIR && old_exists && !default_exists { old_path } else { default_path }
 }
 
 /// Pick the `.als` path from a pre-scanned list of project folders that contain `<name>.als`, else `sets_dir`.
@@ -207,7 +199,8 @@ impl Rig {
         let path = |key: &str| expanded(&value(key), env);
         let maybe = |key: &str| Some(value(key)).filter(|text| !text.is_empty()).map(|text| expanded(&text, env));
         let ask_raw = value("ask_dir");
-        let ask_dir = resolve_ask_dir(&ask_raw, expanded(&ask_raw, env), expanded(OLD_ASK_DIR, env), old_ask_exists, ask_exists);
+        let ask_dir =
+            resolve_ask_dir(&ask_raw, expanded(&ask_raw, env), expanded(OLD_ASK_DIR, env), old_ask_exists, ask_exists);
         let rig = Rig {
             live_app: value("live_app"),
             sets_dir: path("sets_dir"),
@@ -285,8 +278,7 @@ mod tests {
     use crate::fuzz::Rng;
 
     fn map_env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
-        let map: HashMap<String, String> =
-            pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+        let map: HashMap<String, String> = pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
         move |key: &str| map.get(key).cloned()
     }
 

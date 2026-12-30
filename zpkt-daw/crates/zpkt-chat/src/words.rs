@@ -1149,7 +1149,8 @@ pub fn place_of(made: &[Edit], song: &Row, last: Option<(i64, i64)>) -> (i64, i6
         own.map(|t| pairs(get(t, "heard"))).unwrap_or_default()
     };
     let places: Vec<(String, i64, i64)> = made.iter().filter_map(edit_bar_span).collect();
-    if let Some(found) = places.iter().flat_map(|(name, first, end)| overlapping_heard_spans(&ears(name), *first, *end)).min()
+    if let Some(found) =
+        places.iter().flat_map(|(name, first, end)| overlapping_heard_spans(&ears(name), *first, *end)).min()
     {
         return found;
     }
@@ -1287,17 +1288,38 @@ mod tests {
         }
         fn i64_edge(&mut self) -> i64 {
             const EDGES: [i64; 10] = [i64::MIN, i64::MAX, -100, -1, 0, 1, 2, 16, 33, 64];
-            if self.usize(2) == 0 {
-                EDGES[self.usize(EDGES.len())]
-            } else {
-                (self.next_u64() as i64) % 256
-            }
+            if self.usize(2) == 0 { EDGES[self.usize(EDGES.len())] } else { (self.next_u64() as i64) % 256 }
         }
         fn str_chunk(&mut self, max_tokens: usize) -> String {
             const TOKENS: [&str; 28] = [
-                "", " ", "\n", "{", "}", "[", "]", ",", ":", "\"", "```json", "```", "do", "level", "pan", "track",
-                "tracks", "edits", "not_role", "role", "loudest", "quietest", "2 loudest", "-1 quietest", "bars 1-16",
-                "drop 2 is 33 to 64", "Kick", "Snare",
+                "",
+                " ",
+                "\n",
+                "{",
+                "}",
+                "[",
+                "]",
+                ",",
+                ":",
+                "\"",
+                "```json",
+                "```",
+                "do",
+                "level",
+                "pan",
+                "track",
+                "tracks",
+                "edits",
+                "not_role",
+                "role",
+                "loudest",
+                "quietest",
+                "2 loudest",
+                "-1 quietest",
+                "bars 1-16",
+                "drop 2 is 33 to 64",
+                "Kick",
+                "Snare",
             ];
             let n = self.usize(max_tokens + 1);
             let mut out = String::new();
@@ -1405,8 +1427,7 @@ mod tests {
             let _ = place_of(&[edit.clone()], &song, Some((rng.i64_edge(), rng.i64_edge())));
             let _ = for_a_round(&[edit], &song, (rng.i64_edge(), rng.i64_edge()), rng.i64_edge());
 
-            let spans: Vec<(i64, i64)> =
-                (0..rng.usize(6)).map(|_| (rng.i64_edge(), rng.i64_edge())).collect();
+            let spans: Vec<(i64, i64)> = (0..rng.usize(6)).map(|_| (rng.i64_edge(), rng.i64_edge())).collect();
             let _ = overlapping_heard_spans(&spans, rng.i64_edge(), rng.i64_edge());
             let _ = longest_span_start(&spans);
 

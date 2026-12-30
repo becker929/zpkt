@@ -172,8 +172,8 @@ impl Needed {
 
     /// Who is asked, the first one first. Some kinds are the stronger model's.
     pub fn minds(&self, minds: Vec<&'static Mind>) -> Vec<&'static Mind> {
-        let turn = self.told.iter().any(|kind| kind.careful())
-            && minds.first().is_some_and(|mind| mind.name == QUICK.name);
+        let turn =
+            self.told.iter().any(|kind| kind.careful()) && minds.first().is_some_and(|mind| mind.name == QUICK.name);
         if turn { vec![&CAREFUL, &QUICK] } else { minds }
     }
 

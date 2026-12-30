@@ -187,8 +187,7 @@ mod tests {
         // Missing CRLF after chunk payload must be rejected
         assert!(pieces(b"3\r\nabcXX0\r\n\r\n").is_err());
         assert_eq!(
-            parse_http_response(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n")
-                .unwrap(),
+            parse_http_response(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n").unwrap(),
             b"abc"
         );
         assert_eq!(parse_http_response(b"HTTP/1.1 503 Loading\r\n\r\n").unwrap_err(), "HTTP Error 503: Loading");

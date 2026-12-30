@@ -184,16 +184,8 @@ fn scale_display_unit(number: f64, unit: &str, step: f64) -> (f64, &str, f64) {
 /// Decimal places (0..=3): three significant digits are enough, and never more precision than `step`.
 fn decimal_places(number: f64, step: f64) -> usize {
     let abs = number.abs();
-    let whole = if abs.is_finite() && abs >= 1.0 {
-        (abs.log10().floor() as i32).saturating_add(1)
-    } else {
-        1
-    };
-    let shown = if step.is_finite() && step > 0.0 {
-        (-step.log10() - 1e-9).ceil().clamp(0.0, 3.0) as i32
-    } else {
-        3
-    };
+    let whole = if abs.is_finite() && abs >= 1.0 { (abs.log10().floor() as i32).saturating_add(1) } else { 1 };
+    let shown = if step.is_finite() && step > 0.0 { (-step.log10() - 1e-9).ceil().clamp(0.0, 3.0) as i32 } else { 3 };
     3_i32.saturating_sub(whole).clamp(0, 3).min(shown) as usize
 }
 
@@ -227,11 +219,7 @@ pub fn said(number: f64, unit: &str, step: f64) -> String {
     if unit == SIDES {
         let side = if number < 0.0 { "L" } else { "R" };
         let half_step = if step.is_finite() { step.max(1e-9) / 2.0 } else { 1e-9 / 2.0 };
-        return if number.abs() < half_step {
-            "center".into()
-        } else {
-            said(number.abs(), "", step) + side
-        };
+        return if number.abs() < half_step { "center".into() } else { said(number.abs(), "", step) + side };
     }
     let (number, unit, step) = scale_display_unit(number, unit, step);
     let places = decimal_places(number, step);

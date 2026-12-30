@@ -186,10 +186,8 @@ mod tests {
             let _ = build_again_argv(Path::new("/tmp/p"), &row);
             let got = parse_heard_output(rng.range(2) as i32, &prompts);
             let _ = format_again_response(got);
-            let edit = Edit::from_iter([
-                ("track".to_owned(), json!(rng.text(8))),
-                ("db".to_owned(), json!(rng.range(10))),
-            ]);
+            let edit =
+                Edit::from_iter([("track".to_owned(), json!(rng.text(8))), ("db".to_owned(), json!(rng.range(10)))]);
             let _ = left_here(&[edit]);
         }
     }

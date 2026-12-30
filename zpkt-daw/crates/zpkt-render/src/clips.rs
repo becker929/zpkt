@@ -316,7 +316,13 @@ fn second_at(marks: &[(f64, f64)], beat: f64) -> f64 {
         return if s0.is_finite() { s0 } else { 0.0 };
     }
     let out = s0 + (beat - b0) * (s1 - s0) / db;
-    if out.is_finite() { out } else if s0.is_finite() { s0 } else { 0.0 }
+    if out.is_finite() {
+        out
+    } else if s0.is_finite() {
+        s0
+    } else {
+        0.0
+    }
 }
 
 /// The beat of the clip at which the file begins, where the clip begins before it. None: it plays from its first beat on.
@@ -787,10 +793,7 @@ mod tests {
     fn stereo_takes_first_two_channels_and_duplicates_mono() {
         assert_eq!(stereo(vec![]), [Vec::<f32>::new(), Vec::<f32>::new()]);
         assert_eq!(stereo(vec![vec![1.0, 2.0]]), [vec![1.0, 2.0], vec![1.0, 2.0]]);
-        assert_eq!(
-            stereo(vec![vec![1.0], vec![2.0], vec![3.0]]),
-            [vec![1.0], vec![2.0]]
-        );
+        assert_eq!(stereo(vec![vec![1.0], vec![2.0], vec![3.0]]), [vec![1.0], vec![2.0]]);
     }
 
     #[test]
@@ -870,8 +873,7 @@ mod tests {
         // 2. stereo + clip_frame_range + add + apply_hard_tail + apply_fade_out + build_runup_ramp (1,000 iterations)
         for _ in 0..1_000 {
             let n_ch = rng.usize(5);
-            let channels: Vec<Vec<f32>> =
-                (0..n_ch).map(|_| (0..rng.usize(16)).map(|_| rng.f32()).collect()).collect();
+            let channels: Vec<Vec<f32>> = (0..n_ch).map(|_| (0..rng.usize(16)).map(|_| rng.f32()).collect()).collect();
             let st = stereo(channels);
             if n_ch == 1 {
                 assert_eq!(st[0].len(), st[1].len());
@@ -932,4 +934,3 @@ mod tests {
         }
     }
 }
-

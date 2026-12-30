@@ -44,8 +44,8 @@ fn encode_message_frame(mut what: Value, frames: Option<usize>) -> std::io::Resu
         row.insert("sound".into(), frames.into());
     }
     let text = serde_json::to_vec(&what)?;
-    let len = u32::try_from(text.len())
-        .map_err(|_| std::io::Error::new(ErrorKind::InvalidInput, "message too large"))?;
+    let len =
+        u32::try_from(text.len()).map_err(|_| std::io::Error::new(ErrorKind::InvalidInput, "message too large"))?;
     let mut all = Vec::with_capacity(4 + text.len());
     all.extend(len.to_le_bytes());
     all.extend(text);

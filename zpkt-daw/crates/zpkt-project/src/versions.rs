@@ -448,7 +448,10 @@ mod tests {
         assert!(data["source"].get("was").is_none());
         assert!(!normalize_source_was(&mut data));
 
-        assert_eq!(split_archive_payload(b"{\"n\":1}\n{\"tracks\":[]}"), Some((b"{\"n\":1}".as_slice(), b"{\"tracks\":[]}".as_slice())));
+        assert_eq!(
+            split_archive_payload(b"{\"n\":1}\n{\"tracks\":[]}"),
+            Some((b"{\"n\":1}".as_slice(), b"{\"tracks\":[]}".as_slice()))
+        );
         assert_eq!(split_archive_payload(b"no-newline"), None);
 
         let table = r#"[{"state":"/a/s1"},{"state":"/a/s2"}]"#;

@@ -624,11 +624,8 @@ mod tests {
         assert_eq!(extract_bearer_token("Bearer   "), None);
         assert_eq!(extract_bearer_token(""), None);
 
-        let known = vec![
-            ("agent", "secret-agent\n".to_owned()),
-            ("cli", "secret-cli".to_owned()),
-            ("empty", "".to_owned()),
-        ];
+        let known =
+            vec![("agent", "secret-agent\n".to_owned()), ("cli", "secret-cli".to_owned()), ("empty", "".to_owned())];
         assert_eq!(match_token_owner("secret-agent", &known), Some("agent"));
         assert_eq!(match_token_owner("secret-cli", &known), Some("cli"));
         assert_eq!(match_token_owner("", &known), None);

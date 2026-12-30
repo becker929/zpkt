@@ -228,9 +228,8 @@ fn resolve_cwd_paths(
     has_project_json: bool,
 ) -> (Option<PathBuf>, Option<PathBuf>) {
     let resolved_into = into.map(|into| cwd.join(into));
-    let resolved_project = project.and_then(|key| {
-        (!Path::new(key).is_absolute() && !known_project && has_project_json).then(|| cwd.join(key))
-    });
+    let resolved_project = project
+        .and_then(|key| (!Path::new(key).is_absolute() && !known_project && has_project_json).then(|| cwd.join(key)));
     (resolved_into, resolved_project)
 }
 
@@ -738,7 +737,8 @@ pub fn named_from(rig: &Rig, cwd: &Path, args: &mut Args) {
         Some(key) => (runs::projects(rig).contains_key(key), cwd.join(key).join("project.json").is_file()),
         None => (false, false),
     };
-    let (resolved_into, resolved_project) = resolve_cwd_paths(into.as_deref(), project.as_deref(), cwd, known, has_json);
+    let (resolved_into, resolved_project) =
+        resolve_cwd_paths(into.as_deref(), project.as_deref(), cwd, known, has_json);
     if let Some(into) = resolved_into {
         args.given.insert("into".into(), zpkt_project::args::Given::Text(into.to_string_lossy().into_owned()));
     }
@@ -845,15 +845,8 @@ mod tests {
             let variant: Vec<String> = (0..rng.usize(3)).map(|i| format!("a{i}")).collect();
             let _ = validate_version_args(has_ver, &vary, &variant, rng.bool());
 
-            let _ = should_hear_first(
-                rng.bool(),
-                rng.usize(4),
-                rng.bool(),
-                rng.bool(),
-                rng.bool(),
-                rng.bool(),
-                rng.bool(),
-            );
+            let _ =
+                should_hear_first(rng.bool(), rng.usize(4), rng.bool(), rng.bool(), rng.bool(), rng.bool(), rng.bool());
 
             let sec = rng.f64_edge();
             let centis = round_centis(sec);

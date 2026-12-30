@@ -355,13 +355,15 @@ mod tests {
         assert_eq!(rendered.files, vec![PathBuf::from("/tmp/out/b.wav"), PathBuf::from("/tmp/out/d.wav")]);
         assert_eq!(rendered.left_out, vec!["Vox".to_owned()]);
 
-        let varied_json =
-            r#"{"files":{"Bass [Bass: unmute]":{"file":"/tmp/out/b.wav"},"Drums [Bass: unmute]":{"file":"/tmp/out/d.wav"}}}"#;
+        let varied_json = r#"{"files":{"Bass [Bass: unmute]":{"file":"/tmp/out/b.wav"},"Drums [Bass: unmute]":{"file":"/tmp/out/d.wav"}}}"#;
         let varied = parse_stems_output(varied_json, "", 0, &tracks, "Bass: unmute").unwrap();
         assert_eq!(varied.files, vec![PathBuf::from("/tmp/out/b.wav"), PathBuf::from("/tmp/out/d.wav")]);
 
         assert_eq!(parse_stems_output("{}", "  boom  ", 1, &tracks, "").err().as_deref(), Some("boom"));
-        assert_eq!(parse_stems_output("{}", "", 1, &tracks, "").err().as_deref(), Some("the song could not be rendered"));
+        assert_eq!(
+            parse_stems_output("{}", "", 1, &tracks, "").err().as_deref(),
+            Some("the song could not be rendered")
+        );
     }
 
     struct Rng(u64);

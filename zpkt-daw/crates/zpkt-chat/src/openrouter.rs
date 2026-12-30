@@ -726,17 +726,11 @@ mod tests {
         assert_eq!(parse_chunk_size("1a;ext=1"), Some(0x1a));
         assert_eq!(parse_chunk_size("zz"), None);
 
-        let (long, stays) = parse_response_headers(&[
-            "Transfer-Encoding: chunked".into(),
-            "Content-Length: 99".into(),
-        ]);
+        let (long, stays) = parse_response_headers(&["Transfer-Encoding: chunked".into(), "Content-Length: 99".into()]);
         assert_eq!(long, Long::Chunks);
         assert!(stays);
 
-        let (long, stays) = parse_response_headers(&[
-            "Content-Length: 42".into(),
-            "Connection: close".into(),
-        ]);
+        let (long, stays) = parse_response_headers(&["Content-Length: 42".into(), "Connection: close".into()]);
         assert_eq!(long, Long::Bytes(42));
         assert!(!stays);
     }
