@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import io
 import json
+import re
 import stat
 from collections.abc import Iterator
 from pathlib import Path
@@ -211,7 +212,7 @@ def test_bars_that_you_ask_for_play_in_the_open_card(app: Any, browser: Any) -> 
 
     def send(text: str) -> None:
         box.fill(text)
-        pg.locator("#send:enabled").wait_for()  # the message before is done
+        pg.locator("body:not(.works)").wait_for()  # the message before is done
         box.press("Enter")
 
     send("loop 13 to 16")
@@ -241,7 +242,7 @@ def test_tracks_alone_go_one_after_another(app: Any, browser: Any) -> None:
     for key in ("solo1", "solo2", "solo3", "solo4"):
         pg.wait_for_function(f"Player.playing && Player.on === '{key}'")
     pg.wait_for_function("!Player.playing")
-    assert "1 Kick, 2 Hats, 3 Clap and 4 Pad." in pg.locator(".take .doubt").inner_text()
+    assert "1 Kick, 2 Hats, 3 Clap and 4 Pad." in pg.locator("#list").inner_text()
     # It goes on from the track that was chosen. From the last one a busy machine had 2 s for the next tap, and missed it.
     pg.locator(".key[data-key=solo1]").click()
     pg.get_by_role("button", name="One after another").click()
@@ -249,7 +250,7 @@ def test_tracks_alone_go_one_after_another(app: Any, browser: Any) -> None:
     stays = pg.evaluate("Player.playing && Player.on")
     assert stays in ("solo1", "solo2", "solo3", "solo4")
     box.fill("mute this one")
-    with pg.expect_request("**/daw/chat/say") as asked:
+    with pg.expect_request(re.compile("/daw/chat/(say|send)$")) as asked:
         box.press("Enter")
     assert asked.value.post_data_json["here"]["key"] == stays
 
@@ -320,13 +321,13 @@ def test_an_edit_is_made_heard_and_taken_back_on_a_phone(app: Any, browser: Any,
     wrong = list[str]()
     pg.on("pageerror", lambda e: wrong.append(str(e)))
     asked = list[Any]()
-    pg.on("request", lambda r: asked.append(r.post_data_json["here"]) if r.url.endswith("/say") else None)
+    pg.on("request", lambda r: asked.append(r.post_data_json["here"]) if r.url.endswith(("/say", "/send")) else None)
     pg.goto(app.url + PAGE)
     play = pg.get_by_role("button", name="Play", exact=True)
     pg.locator(".play:enabled").wait_for()  # the song as it is
     play.click()
     pg.wait_for_function("Player.playing")
-    assert pg.locator("footer button:visible").count() == 1  # play and stop are not beside the text box
+    assert pg.locator("footer button:visible:not(#send, .to)").count() == 0  # play and stop are not beside the text box
 
     box = pg.get_by_label("What should change?")
     box.fill("hats 6 dB down in bars 17 to 20")
@@ -348,7 +349,7 @@ def test_an_edit_is_made_heard_and_taken_back_on_a_phone(app: Any, browser: Any,
     pg.wait_for_function("Player.deck.loop[1] - Player.deck.loop[0] > 20")
 
     box.fill("make bars 9 to 12 bigger")
-    pg.locator("#send:enabled").wait_for()  # the answer before is whole
+    pg.locator("body:not(.works)").wait_for()  # the answer before is whole
     box.press("Enter")
     pg.locator(".key[data-key=A]:enabled").wait_for()
     assert [one["bars"] for one in asked] == [[1, 24], [1, 24]] and asked[0]["at"] < 24  # what was playing
@@ -362,7 +363,7 @@ def test_an_edit_is_made_heard_and_taken_back_on_a_phone(app: Any, browser: Any,
     pg.get_by_text("“it hits”").wait_for()
 
     box.fill("seven ways to make the kick hit harder")
-    pg.locator("#send:enabled").wait_for()  # the answer before is whole
+    pg.locator("body:not(.works)").wait_for()  # the answer before is whole
     box.press("Enter")
     pg.locator(".take .key[data-key=G]:enabled").wait_for()
     assert pg.locator(".take .key").count() == 8 and pg.locator("button").evaluate_all(small) == []
@@ -404,7 +405,7 @@ def test_each_meaning_of_a_message_has_its_name_before_the_pick(app: Any, browse
     assert "Kick" in what.inner_text() and "Which" not in what.inner_text()
 
     box.fill("the tops down 4 dB")
-    pg.locator("#send:enabled").wait_for()
+    pg.locator("body:not(.works)").wait_for()
     box.press("Enter")
     pg.locator(".take .key[data-key=after]:enabled").wait_for()  # both sound the same, so it is one edit
     pg.wait_for_function("Player.on === 'after'")
@@ -426,7 +427,7 @@ def test_versions_that_come_while_the_first_one_loads_can_be_heard_too(app: Any,
     box.press("Enter")
     pg.locator(".take .key[data-key=G]").wait_for()
     box.fill("the next one")
-    pg.locator("#send:enabled").wait_for()  # the answer is whole, and the first sound still isn't here
+    pg.locator("body:not(.works)").wait_for()  # the answer is whole, and the first sound still isn't here
     held[0].continue_()
     pg.locator(".take .key[data-key=G]:enabled").wait_for(timeout=10_000)
     assert pg.locator(".take .key:enabled").count() == 8 and pg.evaluate("Player.on") == "A"

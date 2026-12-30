@@ -269,7 +269,8 @@ def test_a_slow_model_holds_up_nobody(page: Page) -> None:
     # it was heard on a song without the lighter kick, so it is made anew before it can go in
     again = page.pick(late, "A")
     assert again["take"]["used"] == "now" and "Listen again" in again["take"]["note"] and song() == now
-    assert page.pick(late, "A")["take"]["used"] == "A" and len(lines()) == 2
+    done = page.pick(late, "A")["take"]
+    assert done["used"] == "A" and done["note"] == "" and len(lines()) == 2
     assert "undo that one first" in page.pick(quick, "now")["why"].lower() and len(lines()) == 2
     assert page.pick(late, "now")["take"]["used"] == "now" and song() == now
 
@@ -491,4 +492,73 @@ def test_whatever_he_taps_the_song_is_what_the_cards_say(page: Page, seed: int) 
     assert stat.S_IMODE(next((runs.home() / "chat").glob("*.jsonl")).stat().st_mode) == 0o600
 
 
-_ = PHONES
+SMALL_KEYS = "all => all.filter(b => b.offsetParent && (b.offsetHeight < 44 || b.offsetWidth < 44)).map(b => b.outerHTML)"  # fmt: skip
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("viewport", PHONES, ids=lambda v: str(v["width"]))
+def test_each_model_has_a_button_and_a_text_area_on_a_phone(page: Page, browser: Any, viewport: Any) -> None:
+    pg = browser.new_context(viewport=viewport).new_page()
+    wrong = list[str]()
+    pg.on("pageerror", lambda e: wrong.append(str(e)))
+    pg.goto(page.app.url + of_python.PAGE)
+    pg.locator(".play:enabled").wait_for()
+    pills, box = pg.locator("#to .to"), pg.get_by_label("What should change?")
+    assert pg.locator("#to small").all_inner_texts() == ["LFM3", "DeepSeek", "Claude", "Gemini"]
+    assert pg.locator("#to svg").count() == 4 and pills.last.get_attribute("aria-disabled") == "true"
+    assert len({pill["y"] for pill in (one.bounding_box() for one in pills.all())}) == 1  # one row
+    assert pg.locator("button").evaluate_all(SMALL_KEYS) == [] and pg.locator("#send").is_hidden()
+
+    page.models.holds("deepseek")
+    page.models.say["claude"] = lambda _: "\n".join([level("Hats", -6, "Hats far back"), *["I would also look at the clap."] * 9])  # fmt: skip
+    box.fill("hats a bit further back")
+    pg.get_by_role("button", name="Send to DeepSeek").click()
+    pg.locator(".ans.thinks").wait_for()
+    pg.get_by_role(
+        "button", name="Ask Claude too"
+    ).click()  # nothing typed: the same message, while the other one thinks
+    pg.locator(".take .key[data-key=A]:enabled").wait_for()
+    page.models.lets("deepseek")
+    pg.locator(".take .key[data-key=B]:enabled").wait_for()
+    assert pg.locator(".said").count() == 1 and pg.locator(".take").count() == 1
+    assert pg.locator(".ans b").all_inner_texts() == ["DeepSeek", "Claude"]
+    assert pg.locator(".take .key .mk").all_inner_texts() == ["C", "D"]
+    assert pg.evaluate("Player.on") == "A"  # the second answer comes in without a word
+    assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert pg.locator("button").evaluate_all(SMALL_KEYS) == []
+    pg.locator(".take .key[data-key=B]").click()
+    pg.get_by_role("button", name="Use Softer hats").click()
+    pg.get_by_text("Softer hats is in the song").wait_for()
+
+    pg.set_viewport_size({"width": viewport["width"], "height": 380})  # the keyboard is up
+    pg.wait_for_function("document.querySelector('#thread').clientHeight > 150")
+    pg.set_viewport_size(viewport)
+    pg.reload()
+    pg.locator(".take .key[data-key=B]:enabled").wait_for()
+    assert pg.locator(".ans b").all_inner_texts() == ["DeepSeek", "Claude"] and wrong == []
+
+
+@pytest.mark.browser
+def test_a_late_answer_stays_in_its_own_place(page: Page, browser: Any) -> None:
+    pg = browser.new_context(viewport=PHONES[0]).new_page()
+    pg.goto(page.app.url + of_python.PAGE)
+    pg.locator(".play:enabled").wait_for()
+    box = pg.get_by_label("What should change?")
+    page.models.holds("claude")
+    box.fill("hats back")
+    pg.get_by_role("button", name="Send to Claude").click()
+    page.models.say["deepseek"] = lambda _: level("Kick", -2, "Lighter kick")
+    box.fill("kick back")
+    pg.get_by_role("button", name="Send to DeepSeek").click()
+    pg.locator(".take .key[data-key=A]:enabled").wait_for()
+    pg.reload()  # the phone slept: what still goes on is there again
+    pg.locator(".ans.thinks").wait_for()
+    pg.locator(".take .key[data-key=A]:enabled").wait_for()
+    page.models.lets("claude")
+    pg.locator("body:not(.works)").wait_for()
+    assert pg.locator(".take .key").all_inner_texts()[1] == "Lighter kick" and not pg.evaluate("Player.playing")
+    assert pg.locator("#list > .said + .answers + .past").count() == 1  # below its own message
+    page.models.holds("claude")
+    pg.get_by_role("button", name="Ask Claude too").click()
+    pg.get_by_role("button", name="Stop Claude").click()
+    pg.get_by_text("Stopped").wait_for()
