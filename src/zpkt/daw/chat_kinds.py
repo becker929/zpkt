@@ -29,7 +29,13 @@ from zpkt.daw.model import Project, ProjectError
 Row = dict[str, Any]
 Edit = dict[str, Any]
 Sound = tuple[np.ndarray, float]  # sides x samples, and the rate
-MODULES: tuple[str, ...] = ("chat_arrange", "chat_punch", "chat_knobs", "chat_tracks")  # of zpkt.daw, one for each kind
+MODULES: tuple[str, ...] = (
+    "chat_arrange",
+    "chat_punch",
+    "chat_knobs",
+    "chat_tracks",
+    "chat_beats",
+)  # of zpkt.daw, one for each kind
 MORE = "For this message there are more edits than those above. The same rules hold for them."
 
 
@@ -51,6 +57,7 @@ class Kind:
     )
     looks: ClassVar[frozenset[str]] = frozenset()  # "do" words that only ask something of the song
     careful: ClassVar[bool] = False  # is the stronger model asked first?
+    clips: ClassVar[bool] = False  # does the model need to know where the clips begin and end?
 
     def wanted(self, message: str, song: Row, before: Sequence[Row]) -> bool:
         """Does this message need it? By words alone, and rather no. `song`: chat_words.state. `before`: earlier turns."""
@@ -82,6 +89,14 @@ class Kind:
     def doubt(self, message: str, raw: Edit, edit: Edit, project: Project) -> str:
         """Why the message doesn't say so, or "". Place, bars and names of tracks are held against it already."""
         return ""
+
+    def checked(self, raw: Edit, edit: Edit) -> Edit:
+        """The edit as zpkt.daw.chat_checks holds it against the message. "placed": the kind looks at the place itself."""
+        return {k: v for k, v in edit.items() if k != "goal"}  # nobody has to say where it begins to sound
+
+    def readings(self, message: str, meant: list[tuple[str, list[str]]]) -> list[tuple[str, list[str]]]:
+        """The meanings of a message (chat_words.readings), for a kind that knows better which ones there are."""
+        return meant
 
     def asks(self, edit: Edit, project: Project) -> str:
         """What the person has to say yes to before it is made, or "". For what they would miss."""
@@ -124,12 +139,19 @@ class Needed:
 
     def forms(self, message: str, project: Project, song: Row) -> str:
         """What stands behind the message, "" for a plain one."""
-        return (
-            "\n".join(["", "", MORE, *(kind.forms(message, project, song) for kind in self.told)]) if self.told else ""
-        )
+        from zpkt.daw import chat_words
+
+        clips = [chat_words.clips_of(message, project, song)] if any(kind.clips for kind in self.told) else []
+        forms = [kind.forms(message, project, song) for kind in self.told]
+        return "\n".join(["", "", MORE, *forms, *filter(None, clips)]) if self.told else ""
 
     def ways(self, message: str, song: Row) -> tuple[str, ...]:
         return next((ways for kind in self.told if (ways := kind.ways(message, song))), ())
+
+    def readings(self, message: str, meant: list[tuple[str, list[str]]]) -> list[tuple[str, list[str]]]:
+        for kind in self.told:
+            meant = kind.readings(message, meant)
+        return meant
 
     def minds(self, minds: tuple[openrouter.Mind, ...]) -> tuple[openrouter.Mind, ...]:
         """Who is asked, the first one first. Some kinds are the stronger model's."""

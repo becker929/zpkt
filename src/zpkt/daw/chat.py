@@ -68,6 +68,7 @@ import numpy as np
 from zpkt import program as programs
 from zpkt.ableton_live import config
 from zpkt.daw import (
+    chat_beats,
     chat_checks,
     chat_ears,
     chat_heard,
@@ -104,6 +105,7 @@ NAMES = "ABCDEFGH"  # of the versions, as many as a message may get
 USUAL = 3  # versions, where nothing says how many
 OLD = ("now", "before")  # the names of the song as it was, beside versions and beside a clear edit
 MADE = re.compile(r".*: \d+ edit\(s\)")  # what `zpkt daw set` says once the song is saved
+UNDONE = "no edit was made for this part, and the model didn't say why"
 RATE = 44100
 
 
@@ -440,7 +442,7 @@ class Chat:
         state = self._state(project)
         tells, plays = self.rig.daw_chat_tells, self._what_plays()
         song = chat_words.told(state) + chat_sees.song(project, state, plays, tells)
-        *earlier, (_who, now) = chat_words.question(message, self.book.conversation(), state)
+        *earlier, (_who, now) = chat_words.question(message, self._before(state), state)
         parts = chat_words.parts_of(message)
         its = self._where(message, state) if "here" in tells and self._listens else (1, state["bars"])
         now += chat_heard.also_asked(message, state, its)
@@ -452,7 +454,18 @@ class Chat:
     def _state(self, project: Project) -> Row:
         """The song as the model and the checks take it, with the bars of its parts as far as the person told them."""
         state = chat_words.state(project)
-        return {**state, "sections": self.book.parts_named(state["bars"])}
+        lately: list[Row] = next((t["edits"] for t in reversed(self._before(state)) if t["edits"]), [])
+        moved = chat_beats.last_moved([turn for turn in self.book.turns() if stands(turn)])
+        return {
+            **state,
+            "sections": self.book.parts_named(state["bars"]),
+            "lately": list(dict.fromkeys(edit["track"] for edit in lately)),  # for "those clips" (zpkt.daw.chat_beats)
+            "moved": moved and chat_tracks.with_names_of_now([moved], state)[0],
+        }
+
+    def _before(self, state: Row) -> list[Row]:
+        """The conversation so far, with each track by the name that it has now."""
+        return chat_tracks.with_names_of_now(self.book.conversation(), state)
 
     def _needed(self, message: str, state: Row) -> chat_kinds.Needed:
         """The kinds of edits beside the plain ones that this message needs, mostly none."""
@@ -750,7 +763,7 @@ class Chat:
             turn.looked += [line.rstrip(":") for line in seen.splitlines() if re.match(rf"{LOOKED}.*:$", line)]
             texts = self._ask(turn, door, minds, rules, song, [asked])
             wrote, said, wrong, seen = self._read(texts, project, needs)
-        meant, far = chat_words.readings(texts), list[Row]()
+        meant, far = needs.readings(turn.message, chat_words.readings(texts)), list[Row]()
         texts = meant[0][1]
         one = chat_checks.of_all(turn.message) or chat_checks.kinds_muted(turn.message, self._state(project))
         if several and len(meant) > 1 and not one:
@@ -760,6 +773,10 @@ class Chat:
             if best != texts:
                 texts = best
                 wrote, said, wrong, seen = self._read(texts, project, needs)
+        if wrote and not said and not wrong:  # half a message, dropped in silence
+            wrong = _undone(turn.message, [edit for _raw, edit in wrote], project)
+            if wrong and any(row["why"] != UNDONE for row in self._left_out(turn.message, [e for _r, e in wrote], "", [], project)):  # fmt: skip
+                wrong = []  # there is a reason, and the person gets it
         if (
             any(not row["never"] for row in wrong) and minds[0] is openrouter.QUICK
         ):  # the stronger one puts it right, once
@@ -771,11 +788,14 @@ class Chat:
                 more = self._ask(turn, door, (openrouter.CAREFUL,), rules, song, [again])
                 now, ahead = chat_words.tried(project, [edit for _raw, edit in wrote])
                 new, its_words, still, _seen = self._read(more, now, needs, ahead)
+                made = [edit for _raw, edit in wrote]  # it may send those again
+                new = [(raw, edit) for raw, edit in new if not (wrong[0].get("silent") and edit in made)]
                 wrote, said = [*wrote, *new], its_words or said
                 wrong = [
                     *(row for row in wrong if row["never"]),
                     *(still or ([] if new else [r for r in wrong if not r["never"]])),
                 ]
+        wrong = [row for row in wrong if not row.get("silent")]  # `_left_out` looks once more, at all that is made
         wrote = self._as_said(turn.message, wrote, project)
         if off := chat_checks.all_on(turn.message, project, [edit for _raw, edit in wrote]):
             wrote, said = [*wrote, *(({"do": "unmute", "tracks": "all"}, edit) for edit in off)], ""
@@ -904,6 +924,8 @@ class Chat:
         for name in chat_checks.left_out(chat_checks.song_of(state), message, edits, {t["role"] for t in state["tracks"] if "role" in t}):  # fmt: skip
             if name.rstrip("s") not in spoken:
                 out.append({"edit": name, "why": "this song has no such track"})
+        if edits and not said and not out:
+            out = [{"edit": row["edit"], "why": UNDONE} for row in _undone(message, edits, project)]
         return out
 
     def _doubts(
@@ -911,8 +933,8 @@ class Chat:
     ) -> list[Row]:
         state = self._state(project)
         into = {t["name"]: t.get("into") for t in state["tracks"]}
-        plain = [  # a new track has a name of its own, and nobody has to say where an edit of another kind begins to sound
-            (raw, {k: v for k, v in edit.items() if k != "goal"} if chat_kinds.of(edit) else edit)
+        plain = [  # a new track has a name of its own
+            (raw, kind.checked(raw, edit) if (kind := chat_kinds.of(edit)) else edit)
             for raw, edit in wrote
             if edit["track"] in into
         ]
@@ -1617,6 +1639,13 @@ def _minds(message: str) -> tuple[str, tuple[openrouter.Mind, ...]]:
     if found and message[found.end() :]:
         return message[found.end() :], (openrouter.CAREFUL,)
     return message, (openrouter.QUICK, openrouter.CAREFUL)
+
+
+def _undone(message: str, edits: Sequence[Row], project: Project) -> list[Row]:
+    """The parts of a message that no edit does, though the model said nothing of them."""
+    song = chat_checks.song_of(chat_words.state(project))
+    why = "you sent no edit for this part of the message, and no word about it. Send its edits, or say in one sentence why not"
+    return [{"edit": part, "why": why, "never": False, "silent": True} for part in chat_checks.undone(song, message, edits)]  # fmt: skip
 
 
 def _by(kind: chat_kinds.Kind, raw: Row, project: Project, song: Row) -> list[Row]:

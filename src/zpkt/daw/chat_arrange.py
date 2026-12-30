@@ -44,6 +44,7 @@ LOOP = re.compile(r"\bloop (?=(?:bars?|it|that|this|the|my|its)\b)", re.I)  # to
 class Arrange(Kind):
     name = "arrange"
     does = frozenset({"repeat"})
+    clips = True
 
     def wanted(self, message: str, song: Row, before: Sequence[Row]) -> bool:
         bare = chat_checks.without_names(chat_checks.song_of(song), LOOP.sub("repeat ", message), main=False)

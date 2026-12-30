@@ -148,6 +148,43 @@ def now_called(message: str, song: Row) -> str:
     return re.sub(rf"(?<!\w)(?:{some})(?!\w)", lambda found: old[found[0].lower()], message, flags=re.I)
 
 
+NAMING = ("track", "of", "return", "into")  # the fields of an edit that hold the name of a track
+
+
+def with_names_of_now(turns: Sequence[Row], song: Row) -> list[Row]:
+    """Earlier messages and their edits, with the names that the tracks have now. The model goes on from them, and once it edited
+    a track by a name that was gone (December 29, 2026)."""
+    now = {t["name"] for t in song["tracks"]}
+    was = {t["was"]: t["name"] for t in song["tracks"] if t.get("was") and t["was"] not in now}
+    out = list[Row]()
+    for at, turn in enumerate(turns):
+        names = dict(was)
+        for later in turns[at + 1 :]:
+            for edit in later["edits"]:
+                if edit["do"] == "rename":
+                    names = {**edit["names"], **{old: edit["names"].get(new, new) for old, new in names.items()}}
+        names = {old: new for old, new in names.items() if old not in now and new in now}
+        if not names:
+            out.append(turn)
+            continue
+
+        def renamed(edits: Sequence[Edit], names: dict[str, str] = names) -> list[Edit]:
+            return [
+                {k: names.get(v, v) if k in NAMING and isinstance(v, str) else v for k, v in edit.items()}
+                if edit["do"] not in WHOLE
+                else edit
+                for edit in edits
+            ]
+
+        row = {**turn, "edits": renamed(turn["edits"])}
+        if turn.get("message"):
+            row["message"] = now_called(turn["message"], song)
+        if turn.get("versions"):
+            row["versions"] = [{**v, "edits": renamed(v["edits"])} for v in turn["versions"]]
+        out.append(row)
+    return out
+
+
 def _names(raw: Edit, song: Row) -> list[str]:
     """The tracks that an edit names, by "track", a list or a rule."""
     some = raw.get("tracks")
