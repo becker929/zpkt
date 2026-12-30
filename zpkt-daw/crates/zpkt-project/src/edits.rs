@@ -12,7 +12,7 @@ use zpkt_base::{Error, Project, Result};
 use crate::importer::{order, sort_notes, sorted};
 use crate::py::{self, Num};
 use crate::xml::Tree;
-use crate::{importer, names, notes, parts, song, turns};
+use crate::{importer, names, notes, parts, song, time, turns};
 use zpkt_base::plan;
 
 pub const AS_IS: &str = "as is";
@@ -536,7 +536,7 @@ fn draw_mixer(project: &mut Project, at: usize, line: &str, field: &str, text_of
 }
 
 /// What was drawn here is the project's only: the write-back says so.
-fn note(owner: &mut Value, what: &str, there: bool) {
+pub(crate) fn note(owner: &mut Value, what: &str, there: bool) {
     let mut drawn: Vec<Value> = list(owner, "drawn").iter().filter(|held| *held != what).cloned().collect();
     if there {
         drawn.push(what.into());
@@ -724,11 +724,25 @@ pub fn arranges(line: &str) -> Option<(&str, &str)> {
     Some((hit.name("track")?.as_str(), hit.name("verb")?.as_str()))
 }
 
+/// The same, with what is behind the verb.
+pub(crate) fn arranged(line: &str) -> Option<(&str, &str, &str)> {
+    let hit = ARRANGE.captures(line)?;
+    Some((hit.name("track")?.as_str(), hit.name("verb")?.as_str(), hit.name("rest")?.as_str()))
+}
+
+/// Does the line draw an envelope?
+pub(crate) fn draws(line: &str) -> bool {
+    !parts::is_part(line) && !ARRANGE.is_match(line) && DRAW.is_match(line)
+}
+
 /// Make one edit in the project's data. Answers the line as it is kept: one that makes the same again.
 pub fn change(project: &mut Project, line: &str) -> Result<String> {
     let line = py::strip(line);
     if names::is_one(line) {
         return names::change(project, line);
+    }
+    if time::is_one(line) {
+        return time::change(project, line);
     }
     if let Some((track, rest, value)) = device_line(line)
         && let Some(at) = named(project, track)
@@ -861,6 +875,7 @@ pub fn variants<V: AsRef<str>, W: AsRef<str>>(vary: &[V], variant: &[W]) -> Resu
     for line in out.iter().flat_map(|(_, lines)| lines) {
         if !(line.starts_with("bars=")
             || names::is_one(line)
+            || time::is_one(line)
             || ARRANGE.is_match(line)
             || parts::is_part(line)
             || DRAW.is_match(line))

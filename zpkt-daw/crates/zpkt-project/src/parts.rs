@@ -43,6 +43,12 @@ pub fn is_device(line: &str) -> bool {
     DEVICE.is_match(line)
 }
 
+/// Where in the line of a new device its beats are, "128-192".
+pub(crate) fn beats_of(line: &str) -> Option<std::ops::Range<usize>> {
+    let hit = BEATS.captures(line).filter(|_| is_device(line))?;
+    Some(hit.get(1)?.start()..hit.get(2)?.end())
+}
+
 pub fn is_part(line: &str) -> bool {
     TRACK.is_match(line) || is_device(line)
 }
