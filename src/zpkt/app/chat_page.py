@@ -184,7 +184,7 @@ class ChatPage:
         everywhere = len(places) < len(turn["edits"]) or not places
         keys: list[Row] = [{"key": old, "name": old.capitalize()}]
         if several:
-            keys += [{"key": v["name"], "name": v["name"], "says": v["changed"], "louder": v["louder"],
+            keys += [{"key": v["name"], "name": v["name"], "says": v["changed"], "means": v.get("says", ""), "louder": v["louder"],
                       "failed": bool(v["no_sound"])} for v in turn["versions"]]  # fmt: skip
         else:
             keys.append({"key": "after", "name": "After", "louder": turn["louder"]})
@@ -214,6 +214,9 @@ class ChatPage:
             "missing": turn.get("missing", []),  # the tracks that a sound leaves out
             "short": turn.get("short", {}),  # one line for a field that is long: {field: line}
             "blind": several,
+            "meant": any(
+                v.get("says") for v in turn["versions"]
+            ),  # they are what the message can mean, so each has its name
             "used": turn["kept"] or (old if several else "after" if turn["edits"] else old),
             "picked": bool(turn["kept"]),
             "solo": bool(solos),

@@ -169,6 +169,13 @@ def all_on(text: str, project: Project, edits: Sequence[Edit]) -> list[Edit]:
 ALL_OFF = re.compile(
     rf"\bmute\s+(?:{ALL.pattern}|all|everyone)\s+(?:but|except(?:\s+for)?|besides|apart from|other than)\b", re.I
 )
+
+
+def of_all(text: str) -> bool:
+    """Is it about all tracks at once? Then it has one meaning."""
+    return bool(ALL_ON.search(text) or ALL_OFF.search(text))
+
+
 HOW_MANY = re.compile(rf"\b(\d+|{'|'.join(COUNT)})\b", re.I)
 
 

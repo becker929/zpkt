@@ -24,6 +24,10 @@ set`, or none is. An edit that can't be made is named, with why. An answer that 
 to go about it in its own way, and rendered with `zpkt daw render --variant`, so the song stays as it is. `keep` makes one.
 It also goes back and forth between the old song and the new one, or between versions, as often as the person likes.
 
+**A message that can mean several things** ("unmute the kick", in a song with two) gets a version for each meaning, two to four, in
+one answer. Each is named by what it does, the best guess first (`chat_words.readings`, `Chat._meanings`). Those that sound the same
+are one. Where one meaning is left, it is made as ever.
+
 **More kinds of edits** (notes, and what else zpkt.daw.chat_kinds names) are told to the model only when a message needs them.
 
 **A question about the sound** ("does the bass mask the kick?") is answered by measuring, with no model (zpkt.daw.chat_hears).
@@ -537,16 +541,17 @@ class Chat:
                 if ways := self._ways_for(words, state, needs, versions):
                     offered = self._ways(turn, door, minds, project, needs, ways, began)
                 else:
-                    edits = self._answer(turn, door, minds, project, needs, began)
-                    offered = self._choices(turn, edits, project) if versions != 1 else []
+                    edits, offered = self._answer(turn, door, minds, project, needs, began, versions != 1)
+                    if versions != 1 and not offered:
+                        offered = self._choices(turn, edits, project)
             except openrouter.Failed as why:
                 if self._here is None or not why.offline or minds[0] is not openrouter.QUICK:
                     raise
                 turn.asked_before, turn.dollars = turn.asked_before + why.tried, turn.dollars + why.dollars
                 edits = self._offline(turn, project, tell, began)
             if offered:
-                self._offer(turn, offered, project, tell, began, ROUND if needs.ways(words, state) else 4)
-            elif edits:
+                edits = self._offer(turn, offered, project, tell, began, ROUND if needs.ways(words, state) else 4)
+            if edits:
                 self._make(turn, edits, project, tell, began)
         except openrouter.Failed as why:
             turn.failed, turn.asked_before = f"{why}. Nothing was changed", turn.asked_before + why.tried
@@ -698,8 +703,9 @@ class Chat:
             tell("measured", asdict(turn))
 
     def _answer(self, turn: Turn, door: openrouter.Door, minds: Sequence[openrouter.Mind], project: Project,
-                needs: chat_kinds.Needed, began: float) -> list[Row]:  # fmt: skip
-        """The edits that can be made, all of them, and in `turn` why the others can't."""
+                needs: chat_kinds.Needed, began: float, several: bool) -> tuple[list[Row], list[Row]]:  # fmt: skip
+        """The edits that can be made, all of them, and in `turn` why the others can't. Or, when it is `several` and the message
+        has more than one meaning, no edits and a version for each."""
         rules, song, each = self.question(turn.message, project, needs)
         each = each if minds[0] is openrouter.QUICK else [self._whole(each)]
         texts = self._ask(turn, door, minds, rules, song, each)
@@ -718,6 +724,15 @@ class Chat:
             turn.looked += [line.rstrip(":") for line in seen.splitlines() if re.match(rf"{LOOKED}.*:$", line)]
             texts = self._ask(turn, door, minds, rules, song, [asked])
             wrote, said, wrong, seen = self._read(texts, project, needs)
+        meant, far = chat_words.readings(texts), list[Row]()
+        texts = meant[0][1]
+        if several and len(meant) > 1 and not chat_checks.of_all(turn.message):
+            offered, best, far = self._meanings(turn, meant, project, needs)
+            if offered:
+                return [], offered
+            if best != texts:
+                texts = best
+                wrote, said, wrong, seen = self._read(texts, project, needs)
         if (
             any(not row["never"] for row in wrong) and minds[0] is openrouter.QUICK
         ):  # the stronger one puts it right, once
@@ -742,7 +757,7 @@ class Chat:
         wrote, alone = self._left_alone(turn, wrote, project)
         edits = [edit for _raw, edit in wrote]
         turn.said, turn.doubts = said, self._doubts(turn.message, wrote, project)
-        turn.left_out = self._left_out(turn.message, edits, said, wrong, project)
+        turn.left_out = [*far, *self._left_out(turn.message, edits, said, wrong, project)]
         if needs.shut:
             turn.said = f"{turn.said} {needs.notice}".strip()
         if wrong and not edits and not said:
@@ -753,7 +768,7 @@ class Chat:
             turn.said = chat_heard.put_right(turn.said, self._state(project))
         elif not edits and not said:
             turn.failed = "Nothing was changed: the model gave no edit and no answer. Say it in other words"
-        return edits
+        return edits, []
 
     def _offline(self, turn: Turn, project: Project, tell: Tell, began: float) -> list[Row]:
         """The edits of the small model on this machine, for a simple message."""
@@ -877,7 +892,9 @@ class Chat:
     ) -> tuple[list[tuple[Row, Row]], str, list[Row], str]:
         """The answers as edits that can be made one after the other, their other words, what can't be made, and what the song
         said to questions that the model has to go on with. Each edit has what the model wrote before it: a rule is one, and
-        becomes an edit for each track. `ahead`: the lines of edits that `project` has already, and the song doesn't."""
+        becomes an edit for each track. `ahead`: the lines of edits that `project` has already, and the song doesn't. Of an
+        answer with several meanings it is the first one."""
+        texts = chat_words.readings(texts)[0][1]
         out, words, wrong, seen = list[tuple[Row, Row]](), list[str](), list[Row](), list[str]()
         song, now, lines = self._state(project), project, list(ahead)
         for text in texts:
@@ -957,6 +974,48 @@ class Chat:
         turn.doubts = [] if out else turn.doubts
         return out
 
+    def _meanings(
+        self, turn: Turn, meant: Sequence[tuple[str, list[str]]], project: Project, needs: chat_kinds.Needed
+    ) -> tuple[list[Row], list[str], list[Row]]:
+        """A version for each meaning of a message, named by what it does. Two that make the same are one, and one that nobody would
+        hear is none. Fewer than two are no choice: then it is [], the answer that is left, and what is told of the others."""
+        then, tracks, words = self._state(project), [project.data["tracks"]], list[str]()
+        found = list[tuple[Row, Row, str]]()  # with the song after it, and what the model said
+        best = meant[0][1]
+        for says, texts in meant:
+            wrote, said, wrong, _seen = self._read(texts, project, needs)
+            wrote = self._as_said(turn.message, wrote, project)
+            edits = [edit for _raw, edit in wrote if edit.get("by") != 0]
+            after, _lines = chat_words.tried(project, edits)
+            if wrong or not edits or after.data["tracks"] in tracks:
+                continue
+            its = chat_words.state(after)
+            if len(chat_ears.unheard(edits, then, its)) == len({edit["track"] for edit in edits}):
+                continue
+            tracks.append(after.data["tracks"])
+            best = best if found else texts
+            doubts = self._doubts(turn.message, wrote, project, one_of=True)
+            row = self._version(NAMES[len(found)], edits, project, then, doubts)
+            found.append(({**row, "says": says or "; ".join(row["changed"])}, its, said))
+        songs = [then, *(its for _row, its, _said in found)]
+        out, far, bars = [row for row, _its, _said in found], list[Row](), None
+        while len(out) > 1 and not (bars := chat_words.for_all([row["edits"] for row in out], songs, self._listens)):
+            row = out.pop()  # it is never heard near the better guesses
+            where = _named(chat_words.place_of(row["edits"], found[len(out)][1], None))
+            far.append({"edit": row["says"], "why": f"this is heard in {where}, far from the first meaning"})
+        if len(out) < 2 or not bars:
+            return [], best, far
+        if bars != self._listens:
+            turn.bars = list(bars)
+            words += (
+                [f"This plays {_named(bars)}, where you hear the difference between them."] if self._listens else []
+            )
+        words = [*dict.fromkeys(said for _row, _its, said in found if said), *words]
+        every = [edit for row in out for edit in row["edits"]]
+        turn.left_out = [*far, *self._left_out(turn.message, every, " ".join(words), [], project)]
+        turn.said = " ".join([*words, needs.notice] if needs.shut else words)
+        return out, best, far
+
     @staticmethod
     def _version(name: str, edits: list[Row], project: Project, then: Row, doubts: list[Row]) -> Row:
         after, lines = chat_words.tried(project, edits)
@@ -999,10 +1058,11 @@ class Chat:
             turn.said = f"{turn.said} {needs.notice}".strip()
         return out
 
-    def _offer(self, turn: Turn, versions: list[Row], project: Project, tell: Tell, began: float, most: int) -> None:
-        """Each version's sound at the same bars, `most` of them, and the song's own as A."""
-        if not versions:
-            return
+    def _offer(
+        self, turn: Turn, versions: list[Row], project: Project, tell: Tell, began: float, most: int
+    ) -> list[Row]:
+        """Each version's sound at the same bars, `most` of them, and the song's own. Of several meanings of a message those go that
+        sound like an earlier one or change nothing. Where one is left, it is no choice: these are its edits, to be made."""
         turn.versions = versions
         tell("versions", asdict(turn))
         self._get_old()
@@ -1019,8 +1079,10 @@ class Chat:
             _write(before, *old)
             turn.before = str(before)
             old = _cut(turn.before, 0.0, None, project.tempo)  # written and read again, as each version is
-        gone, edited = list[Row](), {edit["track"] for edit in every}
-        for row in versions:
+        gone, edited, sounds = list[Row](), {edit["track"] for edit in every}, [old[0]] if old else []
+        best = versions[0]["edits"]
+        for row in list(versions):
+            row["name"] = NAMES[versions.index(row)]  # one before it may be gone
             file = self.book.sounds / f"{turn.id}-{row['name']}.wav"
             row["no_sound"], without = self._variant(
                 row["lines"], beat, turn.message, (begin, end, project.tempo), file
@@ -1030,6 +1092,10 @@ class Chat:
             if not row["no_sound"]:
                 row["after"] = str(file)
                 new = _cut(str(file), 0.0, None, project.tempo)
+                if new and row.get("says") and any(chat_ears.compared(one, new[0]) for one in sounds):
+                    versions.remove(row)
+                    continue
+                sounds += [new[0]] if new else []
                 if new and chat_ears.compared(old[0] if old else None, new[0]):
                     row["after"], row["no_sound"] = "", f"it changes nothing that is heard in {_named(turn.bars)}"
                     its = {edit["track"] for edit in row["edits"]}
@@ -1038,8 +1104,12 @@ class Chat:
                 row["louder"] = _louder(old[0], new[0]) if old and new else None
                 turn.seconds.setdefault("playing", round(time.perf_counter() - began, 3))
             tell("version", asdict(turn))
+        if len(versions) < 2 and "says" in row:
+            turn.versions = []
+            return list(versions[0]["edits"] if versions else best)
         turn.seconds["whole"] = round(time.perf_counter() - began, 3)
         tell("whole", asdict(turn))
+        return []
 
     def _variant(
         self, lines: Sequence[str], beat: float, message: str, span: tuple[float, float, float], to: Path
