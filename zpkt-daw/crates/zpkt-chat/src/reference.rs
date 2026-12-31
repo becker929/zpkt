@@ -95,7 +95,7 @@ pub fn compare_sheets(song: &Value, reference: &Value, ref_name: &str) -> Value 
 
     let song_width = song.get("stereo").and_then(|s| num(s, "side_vs_mid_db"));
     let ref_width = reference.get("stereo").and_then(|s| num(s, "side_vs_mid_db"));
-    let width_delta = song_width.zip(ref_width).map(|(s, r)| round1(s - r));
+    let width_delta = song_width.zip(ref_width).filter(|(s, r)| *s > -60.0 && *r > -60.0).map(|(s, r)| round1(s - r));
 
     let mut bands_delta: BTreeMap<String, f64> = BTreeMap::new();
     let song_bands = song.get("bands_db").and_then(Value::as_object);
