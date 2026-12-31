@@ -527,7 +527,9 @@ class Harness:
                 self.rec.log("fault_inject", mode="slow_model")
             elif fault_mode == "flaky_503":
                 self.faults_active = True
-                self.proxy.faults.configure(latency_ms=(100, 400), error_503_rate=0.25, target_prefix="/daw/chat/whole")
+                self.proxy.faults.configure(
+                    latency_ms=(100, 400), error_503_rate=0.25, target_prefix="/daw/chat/whole?"
+                )
                 self.rec.log("fault_inject", mode="flaky_503_whole")
             elif fault_mode == "drop_once":
                 self.faults_active = True

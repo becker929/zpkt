@@ -136,7 +136,7 @@
   function jump(t, to) {   // plays from that bar
     Player.wake(); t.start = Math.max(1, Math.min(to, S.song.bars - WIDE + 1)); t.end = 0; t.shown = null; t.from = to; draw(t); sounds(t, Player.on, true);
   }
-  Whole.play = from => { Player.wake(); listen({ from, to: 0 }); };   // from the Song tab, as if you had asked for it here
+  if (typeof Whole !== "undefined") Whole.play = from => { Player.wake(); listen({ from, to: 0 }); };   // from the Song tab, as if you had asked for it here
   // "Play from bar 9", "loop 1 to 8": the open card plays it, with its versions. One without the whole song makes room.
   function listen({ from, to }) {
     let t = S.open; const on = t && t.live && (t.whole[Player.on] ? Player.on : Object.keys(t.whole)[0]);
@@ -468,7 +468,7 @@
   async function begin(name) {
     Player.stop(); Object.assign(S, { takes: [], turns: [], open: null, about: null, busy: false, going: 0, line: Promise.resolve(), listened: false }); $("list").replaceChildren();
     try {
-      const got = await ChatApi.open(name); S.song = got.song; S.on = got.on; S.models = got.models || null; pills(); Whole.open(got.song); $("about").textContent = `${+got.song.tempo.toFixed(2)} bpm`;
+      const got = await ChatApi.open(name); S.song = got.song; S.on = got.on; S.models = got.models || null; pills(); if (typeof Whole !== "undefined") Whole.open(got.song); $("about").textContent = `${+got.song.tempo.toFixed(2)} bpm`;
       try { localStorage.setItem("zpkt.chat.song", name); } catch { /* it opens the newest one then */ }
       const takes = got.takes.filter(t => t.keys.length).map(taken), song = blank(), last = takes.at(-1);
       song.start = last?.bars.length ? around(last.bars[0]) : 1;
