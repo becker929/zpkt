@@ -257,8 +257,14 @@
 
   function grow(t) { const list = $("thread"), low = list.scrollHeight - list.scrollTop - list.clientHeight < 40; draw(t); if (low) down(); }   // you were at its end, and stay there
 
+  function resize(take) {
+    if (!take?.song_bars || !S.song || S.song.bars === take.song_bars) return;
+    S.song.bars = take.song_bars;
+    for (const o of [...S.takes, S.open]) if (o && o.start > S.song.bars) o.start = around(S.song.bars);
+  }
   // More of an answer. The card shows it at once, and a sound that is new comes in where the music is.
   function merge(t, take) {
+    resize(take);
     const had = JSON.stringify([t.sounds, t.far && t.whole]), first = !Object.keys(t.sounds).length, used = t.used, hushed = mute(t);
     const kept = Object.fromEntries(Object.entries(t.whole).filter(([k]) => !S.models || t.sounds[k] === take.sounds[k]));   // it can be made anew
     Object.assign(t, take, { whole: { ...kept, ...take.whole } }); t.truth = [take.used, take.picked];
@@ -314,6 +320,7 @@
   }
   function see(t, take, song) {   // news of a turn. Those of two models can cross, so an older state is dropped
     if (S.song !== song || take.rev < t.rev) return;
+    resize(take);
     const low = $("thread").scrollHeight - $("thread").scrollTop - $("thread").clientHeight < 40;
     if (t.el) merge(t, take);
     else if (!take.keys.length) Object.assign(t, take);

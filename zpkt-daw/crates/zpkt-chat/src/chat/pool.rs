@@ -118,7 +118,7 @@ impl Pool {
 }
 
 /// When a turn went into the song. The turns of before several models go by their number.
-fn land_of(turn: &Row) -> i64 {
+pub(super) fn land_of(turn: &Row) -> i64 {
     turn.get("land").and_then(Value::as_i64).filter(|land| *land > 0).unwrap_or_else(|| id_of(turn))
 }
 
@@ -459,7 +459,7 @@ impl Chat {
             let words = (own.message.clone(), own.typed.clone());
             self.change(place.id, |turn| (turn.message, turn.typed) = words);
             if let Some(edits) = self.by_zpkt(&mut own, &state, tell, began)? {
-                return self.told_by_zpkt(place, own, &edits, &base, tell, began);
+                return self.told_by_zpkt(place, own, &edits, (&base, &state, &sees), tell, began);
             }
         }
         {
@@ -586,6 +586,9 @@ impl Chat {
             self.play(own, place, began)?;
         } else if solo::wanted(&own.message, state) {
             self.solo(own, state, &tells, began)?;
+        } else if let Some(got) = time::said(&own.message, state) {
+            own.took("answer", began);
+            return got.map(Some).map_err(Wrong::never);
         } else if let Some(edits) = self.measured(own)? {
             own.took("answer", began);
             return Ok(Some(edits));
@@ -600,7 +603,7 @@ impl Chat {
         place: &Place,
         mut own: Turn,
         edits: &[Edit],
-        base: &Project,
+        (base, state, sees): (&Project, &Row, &Sees),
         tell: Tell,
         began: Instant,
     ) -> Result<(), Wrong> {
@@ -613,9 +616,38 @@ impl Chat {
             self.publish(&own);
             return Ok(());
         }
+        let needs = Needed::default();
+        let asking = Asking { project: base, state, needs: &needs, minds: &[], began, sees };
+        let offered = self.choices(&mut own, edits, &asking);
         let one = locked(&self.one);
+        if !offered.is_empty() {
+            if place.era != self.asks.era.load(Ordering::Relaxed) {
+                return Err(Wrong::new(ASIDE));
+            }
+            let keys = self.add_to_the_pool(place, "zpkt", offered, base, tell)?;
+            drop(one);
+            let _line = locked(&self.asks.line);
+            self.heard_in_turn(place, &keys, (base, state, sees), tell, began)?;
+            return Ok(());
+        }
         if !self.may_make(place)? {
-            return Err(Wrong::new("the song changed while I measured. Send it again"));
+            if own.here {
+                return Err(Wrong::new("the song changed while I measured. Send it again"));
+            }
+            if place.era != self.asks.era.load(Ordering::Relaxed) {
+                return Err(Wrong::new(ASIDE));
+            }
+            let edits = that_change(edits);
+            let (after, lines) = tried(base, &edits)?;
+            let changed = words::in_words(&edits, state, &words::state(&after), true);
+            let row =
+                json!({"edits": edits, "lines": lines, "changed": changed, "doubts": own.doubts, "called": own.called});
+            let new = row.as_object().cloned().into_iter().collect();
+            let keys = self.add_to_the_pool(place, "zpkt", new, base, tell)?;
+            drop(one);
+            let _line = locked(&self.asks.line);
+            self.heard_in_turn(place, &keys, (base, state, sees), tell, began)?;
+            return Ok(());
         }
         let said = std::mem::take(&mut own.said);
         self.makes(place, &mut own, edits, base, tell, began)?;
@@ -793,7 +825,7 @@ impl Chat {
                 json!({"edits": edits, "lines": lines, "changed": changed, "doubts": own.doubts, "called": own.called});
             new.extend(row.as_object().cloned());
         }
-        let keys = self.add_to_the_pool(place, new, base, tell)?;
+        let keys = self.add_to_the_pool(place, place.who.key(), new, base, tell)?;
         if moves && hears && !keys.is_empty() {
             self.reply(place, |reply| {
                 let said = py::said(reply, "said");
@@ -826,24 +858,30 @@ impl Chat {
 
     /// Adds versions to a turn, and answers their keys. One that does the same as another is not added: that one has two makers.
     /// The caller has the song's lock.
-    fn add_to_the_pool(&self, place: &Place, new: Vec<Row>, base: &Project, tell: Tell) -> Result<Vec<String>, Wrong> {
-        let who = place.who.key();
-        let does = |row: &Row| tried(base, &rows(row, "edits")).map(|(after, _)| after.data["tracks"].clone());
+    fn add_to_the_pool(
+        &self,
+        place: &Place,
+        who: &str,
+        new: Vec<Row>,
+        base: &Project,
+        tell: Tell,
+    ) -> Result<Vec<String>, Wrong> {
+        let does = |row: &Row| tried(base, &rows(row, "edits")).map(|(after, _)| after);
         let turn = self.turn(place.id).unwrap_or_default();
         let mut all = turn.versions.clone();
         if all.is_empty() && !turn.edits.is_empty() {
             all.push(as_version(&turn));
         }
-        let mut known: Vec<(String, Value)> =
+        let mut known: Vec<(String, Project)> =
             all.iter().filter_map(|row| Some((py::said(row, "name"), does(row).ok()?))).collect();
         let mut next = turn.pool.as_ref().map_or(0, |pool| pool.keys);
         let (mut made, mut added) = (Vec::new(), Vec::new());
         for mut row in new {
-            let tracks = does(&row)?;
-            if py::equal(&tracks, &base.data["tracks"]) {
+            let after = does(&row)?;
+            if time::same_song(&after, base) {
                 continue;
             }
-            if let Some((key, _)) = known.iter().find(|(_, own)| py::equal(own, &tracks)) {
+            if let Some((key, _)) = known.iter().find(|(_, own)| time::same_song(own, &after)) {
                 for own in all.iter_mut().filter(|own| own["name"] == key.as_str()) {
                     let mut by = texts(own, "by");
                     by.extend((!by.iter().any(|by| by == who)).then(|| who.to_owned()));
@@ -862,7 +900,7 @@ impl Chat {
                 row.insert(name.into(), value);
             }
             row.insert("no_sound".into(), "".into());
-            known.push((key.clone(), tracks));
+            known.push((key.clone(), after));
             all.push(row);
             made.push(key.clone());
             added.push(key);
@@ -966,7 +1004,8 @@ impl Chat {
             let turn = self.turn(place.id).unwrap_or_default();
             let Some(row) = turn.versions.iter().find(|row| py::said(row, "name") == key) else { continue };
             let span = (begin, end, base.tempo());
-            let (made, without) = self.variant(&texts(row, "lines"), begin + BAR, &own.message, span, sees);
+            let lines = texts(row, "lines");
+            let (made, without) = self.variant(&lines, begin + BAR, &own.message, span, sees);
             for one in &without {
                 if !gone.contains(one) {
                     gone.push(one.clone());
@@ -993,7 +1032,7 @@ impl Chat {
                     louder = old.as_ref().and_then(|old| old.louder(&new));
                     let same = ears::compared(old.as_ref().map(|old| &old.sides), Some(&new.sides));
                     sounds.push(new);
-                    if same.is_empty() {
+                    if same.is_empty() || !time::times(&lines).is_empty() {
                         after = file;
                     } else {
                         no_sound = no_difference(&rows(row, "edits"), &without, own.bars);

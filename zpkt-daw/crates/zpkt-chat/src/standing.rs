@@ -15,13 +15,14 @@
 use std::collections::BTreeSet;
 
 use zpkt_base::project::text;
+use zpkt_project::time::Time;
 use zpkt_words::message::Message;
 use zpkt_words::orders::Edit;
 use zpkt_words::rx::Rx;
 use zpkt_words::{Row, py, rx};
 
-use crate::checks;
 use crate::words::{sentences, track, track_of};
+use crate::{checks, time};
 
 /// Rules that go along. Of more the last ones.
 const MOST: usize = 8;
@@ -96,6 +97,40 @@ pub struct Rule {
     whole: bool,
     /// What it talks of, beside names and the words of every rule.
     words: BTreeSet<String>,
+    /// Its bar numbers moved after a `-time` edit, so the model has to see the new ones.
+    moved: bool,
+}
+
+fn move_bars(text: &str, times: &[Time]) -> Option<(String, bool)> {
+    let bars = rx!(r"(?i)\b(bars?)\s+(\d+)(?:\s*(?:-|\x{2013}|to|thru|through|until)\s*(?:bar\s+)?(\d+))?\b");
+    let (mut had, mut kept, mut changed) = (false, false, false);
+    let out = bars.sub(text, |found| {
+        let a: i64 = py::digits(found.at(2)).parse().unwrap_or(0);
+        let b: i64 = found.get(3).and_then(|s| py::digits(s).parse().ok()).unwrap_or(a);
+        if a < 1 || b < a {
+            return found.at(0).to_owned();
+        }
+        had = true;
+        let cap = found.at(1).starts_with('B');
+        match time::now(times, (a, b)) {
+            Some((na, nb)) => {
+                kept = true;
+                changed |= (na, nb) != (a, b);
+                let head = match (cap, na == nb) {
+                    (true, true) => "Bar",
+                    (true, false) => "Bars",
+                    (false, true) => "bar",
+                    (false, false) => "bars",
+                };
+                if na == nb { format!("{head} {na}") } else { format!("{head} {na} to {nb}") }
+            }
+            None => {
+                changed = true;
+                "(removed)".to_owned()
+            }
+        }
+    });
+    (!had || kept).then_some((out, changed))
 }
 
 fn names_in(said: &str, state: &Row) -> BTreeSet<String> {
@@ -160,9 +195,37 @@ pub fn after(turns: &[Row], message: &str, state: &Row) -> Vec<Rule> {
                 words: words_in(&said),
                 says: py::first(&said, LONGEST).to_owned(),
                 names,
+                moved: false,
             };
             rules.retain(|one| !one.says.eq_ignore_ascii_case(&rule.says)); // said twice is one rule
             rules.push(rule);
+        }
+        let stands = py::yes(turn, "lines") && !crate::chat::OLD.contains(&py::said(turn, "kept").as_str());
+        if stands {
+            let lines: Vec<String> = turn
+                .get("lines")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(py::text_of)
+                .collect();
+            let times = time::times(&lines);
+            if !times.is_empty() {
+                rules.retain_mut(|rule| {
+                    let Some((says, changed)) = move_bars(&rule.says, &times) else { return false };
+                    if changed {
+                        rule.says = says;
+                        rule.words = words_in(&rule.says);
+                        rule.moved = true;
+                    }
+                    if !rule.about.is_empty()
+                        && let Some((about, true)) = move_bars(&rule.about, &times)
+                    {
+                        rule.about = about;
+                    }
+                    true
+                });
+            }
         }
         last = whole;
     }
@@ -174,8 +237,9 @@ pub fn after(turns: &[Row], message: &str, state: &Row) -> Vec<Rule> {
 
 /// The rules as they stand behind a message, "" without any. `seen`: the messages that the model reads anyway.
 pub fn told(rules: &[Rule], seen: &[Row]) -> String {
-    let there =
-        |rule: &&Rule| !seen.iter().any(|turn| turn.get("id").and_then(serde_json::Value::as_i64) == Some(rule.id));
+    let there = |rule: &&Rule| {
+        rule.moved || !seen.iter().any(|turn| turn.get("id").and_then(serde_json::Value::as_i64) == Some(rule.id))
+    };
     let each = rules.iter().filter(there).map(|rule| {
         let after = if rule.about.is_empty() {
             String::new()
@@ -333,5 +397,26 @@ mod tests {
         assert!(!of("don't touch the vocals", "Hats") && !of("never mute the kick", "Kick")); // it may still be turned down
         assert!(!of("only change the hats", "Hats") && !of("don't touch anything but the hats", "Hats"));
         assert!(!of("don't touch the vocals in bars 1 to 8", "Vocals")); // only there
+    }
+
+    #[test]
+    fn rules_move_with_deleted_time() {
+        let turns: Vec<Row> = [
+            json!({"id": 1, "message": "From now on only change bars 61 to 84"}),
+            json!({"id": 2, "message": "don't touch the vocals in bars 1 to 8"}),
+            json!({"id": 3, "message": "keep only bars 69 to 76", "lines": ["-time but 272 304"], "kept": "after"}),
+        ]
+        .map(row)
+        .into();
+        let rules = after(&turns, "", &song());
+        let says: Vec<&str> = rules.iter().map(|rule| rule.says.as_str()).collect();
+        assert_eq!(says, ["From now on only change bars 1 to 8"]);
+        assert!(told(&rules, &turns).contains("only change bars 1 to 8"));
+        // Undone `-time` leaves the original bars
+        let mut undone = turns;
+        undone[2].insert("kept".into(), "before".into());
+        let rules = after(&undone, "", &song());
+        let says: Vec<&str> = rules.iter().map(|rule| rule.says.as_str()).collect();
+        assert_eq!(says, ["From now on only change bars 61 to 84", "don't touch the vocals in bars 1 to 8"]);
     }
 }

@@ -398,9 +398,16 @@ fn reported(row: &Row, tells: &[String], who: &str) -> Option<String> {
         let by = py::said(reply, "by");
         out.push(format!("{} answered in words: \"{words}\"", if by == who { "You" } else { name_of(&by) }));
     }
-    let own = versions.iter().find(|one| py::said(one, "name") == kept).map(called);
+    let own_version = versions.iter().find(|one| py::said(one, "name") == kept);
+    let kept_edits = match own_version {
+        Some(one) => rows(one, "edits"),
+        None if kept == "after" => rows(row, "edits"),
+        None => vec![],
+    };
+    let own = own_version.map(called);
+    let since = crate::time::since(&kept_edits);
     out.push(match own.or_else(|| (kept == "after").then(|| called(row))) {
-        Some(own) => format!("\"{own}\" is in the song.)"),
+        Some(own) => format!("\"{own}\" is in the song.){since}"),
         None => "None of it is in the song.)".into(),
     });
     Some(out.join("\n"))
@@ -455,7 +462,10 @@ fn came_of(row: &Row, tells: &[String]) -> String {
             "" | "now" => "None of them is made.".to_owned(),
             kept => format!("The person took {kept}, and it is made."),
         };
-        return format!("(Offered to choose from. {made})\n{}", each.collect::<Vec<_>>().join("\n"));
+        let kept_edits =
+            versions.iter().find(|v| py::said(v, "name") == kept).map(|v| rows(v, "edits")).unwrap_or_default();
+        let since = crate::time::since(&kept_edits);
+        return format!("(Offered to choose from. {made})\n{}{since}", each.collect::<Vec<_>>().join("\n"));
     }
     if !edits.is_empty() && kept == "before" {
         return format!("{}\n(The person took this back. The song is as it was before.)", written(&edits));
@@ -467,7 +477,7 @@ fn came_of(row: &Row, tells: &[String]) -> String {
         let why = measured.sub(&py::said(row, "silent"), |_| String::new());
         let why = Some(why.trim()).filter(|why| !why.is_empty());
         let why = why.map_or_else(String::new, |why| format!("\n(Nobody hears that. {why})"));
-        return written(&edits) + &why;
+        return written(&edits) + &why + &crate::time::since(&edits);
     }
     let own = rows(row, "replies")
         .iter()
