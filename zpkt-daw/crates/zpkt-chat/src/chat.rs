@@ -34,6 +34,7 @@
 //! alone. The chat in Python reads and writes the same files.
 
 mod pool;
+pub(crate) mod state;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};

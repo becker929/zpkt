@@ -27,6 +27,10 @@ use std::collections::BTreeMap;
 use std::sync::Condvar;
 use std::sync::atomic::AtomicU64;
 
+use super::state::{
+    AutoApplyCheck, PickContext, PickDecision, can_auto_apply, decide_pick, has_later_standing_turn, next_pass_on,
+    pending_about_index, settle_abandoned_turns, settle_interrupted_turn, stop_chain,
+};
 use super::*;
 use crate::claude::CLAUDE;
 
@@ -313,11 +317,7 @@ impl Chat {
     pub fn stop(&self, id: i64, who: Who) {
         let live = locked(&self.asks.live);
         let replies = live.turns.get(&id).and_then(|turn| turn.pool.as_ref()).map_or(&[][..], |pool| &pool.replies);
-        let went = |who: Who| {
-            let last = replies.iter().rev().find(|reply| py::said(reply, "by") == who.key())?;
-            Who::of(&py::said(last, "passed"))
-        };
-        for who in std::iter::successors(Some(who), |who| went(*who)).take(EVERY.len()) {
+        for who in stop_chain(replies, who) {
             for (place, _) in live.going.iter().filter(|(place, _)| place.id == id && place.who == who) {
                 place.halt.store(true, Ordering::Relaxed);
             }
@@ -381,20 +381,13 @@ impl Chat {
     /// This model gave up, so the message goes to the next one that can answer. Not when the person stopped it, began anew, or
     /// asked one of the later models already: that one has the message.
     fn pass_on(&self, place: &Place, why: &str) -> Option<Place> {
-        if !self.rig.daw_chat_passes_on {
-            return None;
-        }
-        let later = || EVERY.into_iter().skip_while(|who| *who != place.who).skip(1);
-        let who = later().find(|who| who.why_not(&self.rig).is_empty())?;
         let mut live = locked(&self.asks.live);
-        if !self.goes_on(place) {
-            return None;
-        }
+        let goes = self.goes_on(place);
         let turn = live.turns.get_mut(&place.id)?;
         let pool = turn.pool.as_mut()?;
-        if pool.replies.iter().any(|reply| later().any(|who| py::said(reply, "by") == who.key())) {
-            return None;
-        }
+        let who = next_pass_on(place.who, self.rig.daw_chat_passes_on, goes, &pool.replies, |w| {
+            w.why_not(&self.rig).is_empty()
+        })?;
         let why = why.trim_end_matches(". Say it in other words"); // that is for the last one
         let row = json!({"text": turn.message, "seq": place.id, "to": who.key(), "passed": place.who.key()});
         self.book.add("ask", row.as_object().cloned().unwrap_or_default()).ok()?;
@@ -731,14 +724,21 @@ impl Chat {
     fn may_make(&self, place: &Place) -> Result<bool, Wrong> {
         let now = mark(&std::fs::read(self.dir.join(PROJECT))?);
         let live = locked(&self.asks.live);
-        let others = live.going.iter().any(|(own, begun)| own.id != place.id && *begun);
+        let other_turn_begun = live.going.iter().any(|(own, begun)| own.id != place.id && *begun);
         let Some(turn) = live.turns.get(&place.id) else { return Ok(false) };
         let Some(pool) = &turn.pool else { return Ok(false) };
-        let alone = pool.replies.iter().filter(|reply| !words::passed(reply)).count() == 1;
-        let first = alone && turn.versions.is_empty() && turn.kept.is_empty() && turn.lines.is_empty();
         let later = |id: i64| id > place.id;
-        let newest = !live.turns.keys().copied().any(later) && !self.book.turns().iter().map(id_of).any(later);
-        Ok(first && newest && !others && pool.base == now && self.goes_on(place))
+        let has_later_turn = live.turns.keys().copied().any(later) || self.book.turns().iter().map(id_of).any(later);
+        Ok(can_auto_apply(AutoApplyCheck {
+            base_matches_now: pool.base == now,
+            non_passed_replies: pool.replies.iter().filter(|reply| !words::passed(reply)).count(),
+            has_versions: !turn.versions.is_empty(),
+            has_kept: !turn.kept.is_empty(),
+            has_lines: !turn.lines.is_empty(),
+            has_later_turn,
+            other_turn_begun,
+            goes_on: self.goes_on(place),
+        }))
     }
 
     fn goes_on(&self, place: &Place) -> bool {
@@ -1087,42 +1087,60 @@ impl Chat {
         let old = old_of(&turn);
         let version = turn.versions.iter().find(|row| py::said(row, "name") == name).cloned();
         let clear = turn.versions.is_empty() && !turn.edits.is_empty() && name == "after";
-        if !(name == old || version.is_some() || clear) {
-            return Err(Wrong::new("this version is not here any more"));
-        }
         let made_from = turn.pool.as_ref().map(|pool| pool.base.as_str()).unwrap_or_default();
-        if name != old && !heard.is_empty() && heard != made_from {
-            return Ok(turn); // the versions were made anew since, by a quicker tap. The new ones have to be heard first
-        }
         let kept = if turn.kept.is_empty() { old } else { &turn.kept };
-        if name == kept && !(name == old && turn.kept.is_empty()) {
-            return Ok(turn);
+        // Validate version/stale/no-op before reading files from disk
+        match decide_pick(PickContext {
+            name,
+            old,
+            kept: &turn.kept,
+            heard,
+            base_mark: made_from,
+            version_exists: version.is_some(),
+            clear_after: clear,
+            stood: false,
+            later_turn_stands: false,
+            now_matches_base: true,
+            mine_matches_now: false,
+        }) {
+            PickDecision::Reject(why) => return Err(Wrong::new(why)),
+            PickDecision::NoOp => return Ok(turn),
+            PickDecision::RerenderAnew | PickDecision::Apply { .. } => {}
         }
         let now = std::fs::read(self.dir.join(PROJECT))?;
         let base = std::fs::read(self.book.song(id, "")).map_err(|_| {
             Wrong::new(format!("only versions of the last {UNDOS} messages can still go into the song"))
         })?;
         let (row, stood) = (turn.row(), stands(&turn.row()));
-        let later = |own: &Row| id_of(own) != id && stands(own) && land_of(own) > land_of(&row);
-        if stood && self.book.turns().iter().any(later) {
-            return Err(Wrong::new("a later message changed the song. Undo that one first"));
-        }
+        let later_turn_stands = has_later_standing_turn(&self.book.turns(), &row);
         let mine = std::fs::read(self.book.song(id, kept)).is_ok_and(|made| made == now);
-        if name != old && now != base && !(stood && mine) {
-            if stood {
-                return Err(Wrong::new(
-                    "the song was changed in another way since. Undo this one first, then pick again",
-                ));
+        let use_base_swap = match decide_pick(PickContext {
+            name,
+            old,
+            kept: &turn.kept,
+            heard,
+            base_mark: made_from,
+            version_exists: version.is_some(),
+            clear_after: clear,
+            stood,
+            later_turn_stands,
+            now_matches_base: now == base,
+            mine_matches_now: mine,
+        }) {
+            PickDecision::Reject(why) => return Err(Wrong::new(why)),
+            PickDecision::NoOp => return Ok(turn),
+            PickDecision::RerenderAnew => {
+                drop(one);
+                return self.anew(id, tell, began);
             }
-            drop(one);
-            return self.anew(id, tell, began);
-        }
+            PickDecision::Apply { use_base_swap } => use_base_swap,
+        };
         let mut own = turn.clone();
         own.kept = name.into();
         if own.said == LISTEN {
             own.said.clear(); // that was done
         }
-        let done = self.swaps(&mut own, &row, name, old, version.as_ref(), stood && mine, &base, tell, began);
+        let done = self.swaps(&mut own, &row, name, old, version.as_ref(), use_base_swap, &base, tell, began);
         if let Err(why) = done {
             // the one that was there stays, unless another program has changed the song meanwhile: then none is in it
             let there = std::fs::read(self.dir.join(PROJECT))?;
@@ -1311,25 +1329,14 @@ impl Chat {
     pub fn settle(&self) -> Result<(), Wrong> {
         let _one = locked(&self.one);
         let all = self.book.rows();
-        let of = |row: &Row, what: &str| row.get("type").is_some_and(|t| t == what);
-        let last = all.iter().rposition(|row| of(row, "about"));
-        if let Some(at) =
-            last.filter(|at| !all[at + 1..].iter().any(|row| of(row, "turn") || of(row, "undo") || of(row, "settled")))
-        {
+        if let Some(at) = pending_about_index(&all) {
             let now = std::fs::read(self.dir.join(PROJECT))?;
             let (was, next) = (py::said(&all[at], "was"), held(&all[at], "turn"));
             let base = std::fs::read(self.book.song(id_of(&next), "")).unwrap_or_default();
             let song: Value = serde_json::from_slice(&now).unwrap_or_default();
             let edits: Vec<String> = list(&song, "edits").iter().map(py::text_of).collect();
-            let lines = texts(&next, "lines");
-            if mark(&now) != was {
-                let mut turn = Turn::of(&next);
-                if lines.is_empty() || !edits.ends_with(&lines) || now == base {
-                    turn.kept = old_of(&turn).into();
-                    (turn.edits, turn.lines, turn.changed) = (vec![], vec![], vec![]);
-                }
-                let most = self.book.turns().iter().map(land_of).max().unwrap_or(0);
-                turn.pool.get_or_insert_default().land = most + 1;
+            let most = self.book.turns().iter().map(land_of).max().unwrap_or(0);
+            if let Some(turn) = settle_interrupted_turn(&next, &was, &mark(&now), &edits, now == base, most) {
                 self.book.add("turn", turn.row())?;
             }
             self.book.add("settled", Row::new())?;
@@ -1337,26 +1344,8 @@ impl Chat {
         // questions that nobody will answer any more
         let why =
             "zpkt was started anew before the answer came. Nothing was changed. Send it again if you still want it";
-        for mut turn in self.book.since_new().iter().map(Turn::of) {
-            let mut ended = false;
-            for reply in turn.pool.iter_mut().flat_map(|pool| &mut pool.replies) {
-                if reply.get("state").is_some_and(|state| state == "thinking") {
-                    reply.insert("state".into(), "failed".into());
-                    reply.insert("failed".into(), why.into());
-                    ended = true;
-                }
-            }
-            if ended {
-                self.book.add("turn", turn.row())?;
-            }
-        }
         let known: HashSet<i64> = self.book.turns().iter().map(id_of).collect();
-        let begun = all.iter().rposition(|row| of(row, "new")).map_or(0, |at| at + 1);
-        for row in all[begun..].iter().filter(|row| of(row, "prompt") && row.contains_key("to")) {
-            let Some(id) = row.get("seq").and_then(Value::as_i64).filter(|id| !known.contains(id)) else { continue };
-            let reply = json!({"by": row["to"], "state": "failed", "failed": why});
-            let pool = Pool { replies: reply.as_object().cloned().into_iter().collect(), ..Pool::default() };
-            let turn = Turn { message: py::said(row, "text"), id, pool: Some(pool), ..Turn::default() };
+        for turn in settle_abandoned_turns(&all, &self.book.since_new(), &known, why) {
             self.book.add("turn", turn.row())?;
         }
         Ok(())
