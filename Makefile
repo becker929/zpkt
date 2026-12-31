@@ -1,7 +1,7 @@
 # zpkt: the core (zpkt.app, zpkt.ableton_live, zpkt.audio) is one uv project at the repo root; contrib and prototypes are their own.
 PYTEST   := uv run pytest -q -p no:cacheprovider
 
-.PHONY: setup rust remote-script local-guidance format lint types test test-all check quick fuzz fuzz-corpus
+.PHONY: setup rust rust-fmt rust-check remote-script local-guidance format lint types test test-all check quick fuzz fuzz-corpus
 
 setup: remote-script  ## install the core's environment (every extra) and the Live Remote Script
 	uv sync -q --all-extras
@@ -15,6 +15,14 @@ rust:  ## `zpkt` in Rust (zpkt-daw/, needs cargo), and its sound code for Python
 	cp zpkt-daw/target/release/$(DSP) .venv/lib/$(DSP).new && mv -f .venv/lib/$(DSP).new .venv/lib/$(DSP)
 	cp zpkt-daw/target/release/zpkt .venv/bin/zpkt-rust.new && mv -f .venv/bin/zpkt-rust.new .venv/bin/zpkt-rust
 	ln -s zpkt-rust .venv/bin/zpkt.new && mv -f .venv/bin/zpkt.new .venv/bin/zpkt
+
+rust-fmt:  ## format the Rust workspace (zpkt-daw/)
+	cargo fmt --manifest-path zpkt-daw/Cargo.toml --all
+
+rust-check:  ## Rust CI check locally: fmt, clippy (-D warnings) and workspace tests
+	cargo fmt --manifest-path zpkt-daw/Cargo.toml --all --check
+	cargo clippy --manifest-path zpkt-daw/Cargo.toml --locked --all-targets -- -D warnings
+	cargo test --manifest-path zpkt-daw/Cargo.toml --locked --workspace
 
 remote-script:
 	src/zpkt/ableton_live/remote_scripts/install.sh

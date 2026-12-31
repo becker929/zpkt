@@ -295,14 +295,15 @@ impl Wavetable {
                 }
             }
         }
-        for n in 0..many {
+        let [left_ch, right_ch] = &mut out;
+        for (n, (l, r)) in left_ch.iter_mut().zip(right_ch.iter_mut()).take(many).enumerate() {
             let i = begin + n as i64;
             let mut by = self.envelope.at(i as f64 / rate, off) * self.volume;
             if let Some(left) = left.filter(|left| i >= *left) {
                 by *= (1.0 - (i - left) as f64 / cut as f64).max(0.0);
             }
-            out[0][n] *= by;
-            out[1][n] *= by;
+            *l *= by;
+            *r *= by;
         }
         // What was only for the filters.
         let early = (-(first + begin)).max(0) as usize;

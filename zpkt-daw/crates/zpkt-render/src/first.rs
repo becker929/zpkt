@@ -373,7 +373,7 @@ impl Stage<'_> {
             return self.render.worked_out(job, &short, self.beat, frames);
         };
         let mut chain = lock(chain);
-        let mut sound = job.input().map(&load).transpose()?;
+        let mut sound = job.input().map(load).transpose()?;
         let gone = self.beat - self.render.start;
         let notes: Vec<Note> = match get(&job.more, "notes") {
             Value::Null => Vec::new(),
