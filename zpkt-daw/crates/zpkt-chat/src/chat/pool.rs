@@ -706,12 +706,18 @@ impl Chat {
             )
             .into());
         }
+        if self.rig.daw_chat_passes_on && offline::needs_context_or_group(&song, &own.message) {
+            return Err(Wrong::new("I'm not sure that I read this right").into());
+        }
         here.pick();
         if !here.open() {
             tell("starting", &self.turn(own.id).unwrap_or_default());
         }
         let (edits, left) = offline::edits(base, &song, &own.message, here)?;
         let edits: Vec<Edit> = edits.iter().map(|edit| words::whole(edit, base)).collect();
+        if offline::touches_unmentioned_track(&song, &own.message, &edits) {
+            return Err(Wrong::new("I'm not sure that I read this right").into());
+        }
         let rules = self.rules(&own.message, state, sees); // it reads this message alone, so zpkt looks after them
         if let Some(says) = standing::first_broken(&rules, &edits) {
             return Err(Wrong::never(format!("You said \"{says}\", and this would do that")).into()); // for the person to settle
