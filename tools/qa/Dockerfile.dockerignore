@@ -1,0 +1,15 @@
+*
+!zpkt-daw/
+!zpkt-daw/**
+zpkt-daw/target/
+zpkt-daw/target/**
+!src/zpkt/daw/static/
+!src/zpkt/daw/static/**
+!src/zpkt/app/static/
+!src/zpkt/app/static/**
+!tools/qa/container/
+!tools/qa/container/**
+**/__pycache__/
+**/*.pyc
+.git/
+.worktrees/
