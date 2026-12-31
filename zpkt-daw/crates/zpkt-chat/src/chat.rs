@@ -621,7 +621,7 @@ type Load = Box<dyn Fn() -> Result<Project, Wrong> + Send + Sync>;
 pub struct Chat {
     rig: Rig,
     load: Load,
-    dir: PathBuf,
+    pub(crate) dir: PathBuf,
     pub book: Book,
     spent: Spent,
     program: PathBuf,
@@ -2381,7 +2381,7 @@ impl Chat {
     }
 
     /// The file of the whole song as it is now, if it was rendered here already. "": it wasn't.
-    fn known(&self) -> String {
+    pub(crate) fn known(&self) -> String {
         self.known_of(&self.mark())
     }
 

@@ -579,6 +579,8 @@ impl Chat {
             self.play(own, place, began)?;
         } else if solo::wanted(&own.message, state) {
             self.solo(own, state, &tells, began)?;
+        } else if crate::reference::wanted(&own.message) {
+            self.compare_reference(own, began)?;
         } else if let Some(got) = time::said(&own.message, state) {
             own.took("answer", began);
             return got.map(Some).map_err(Wrong::never);
@@ -589,6 +591,38 @@ impl Chat {
             return Ok(None);
         }
         Ok(Some(vec![]))
+    }
+
+    /// Compares the song's current mix against its attached reference track and logs the measurement.
+    fn compare_reference(self: &Arc<Chat>, own: &mut Turn, began: Instant) -> Result<(), Wrong> {
+        let Some(ref_rec) = crate::reference::load(&self.dir) else {
+            own.said = "No reference track is attached to this song yet.".into();
+            own.took("answer", began);
+            return Ok(());
+        };
+        let song_file = self.known();
+        let mix_path = if !song_file.is_empty() && Path::new(&song_file).is_file() {
+            PathBuf::from(song_file)
+        } else {
+            let built = self.whole_of(&Sees::default());
+            if built.is_empty() || !Path::new(&built).is_file() {
+                own.said = "Render the song first so it can be compared to the reference.".into();
+                own.took("answer", began);
+                return Ok(());
+            }
+            PathBuf::from(built)
+        };
+        let song_sheet = crate::reference::measure_file(&mix_path)?;
+        let ref_name = ref_rec.get("name").and_then(Value::as_str).unwrap_or("reference");
+        let comparison = crate::reference::compare_sheets(&song_sheet, &ref_rec["sheet"], ref_name);
+        if let Ok(project) = self.load() {
+            let log_file = zpkt_project::logbook::file(&self.rig);
+            let _ =
+                zpkt_project::logbook::heard(&log_file, &project, "reference", (0.0, project.end_beat()), &comparison);
+        }
+        own.said = comparison["summary"].as_str().unwrap_or("Compared against reference.").to_owned();
+        own.took("answer", began);
+        Ok(())
     }
 
     fn told_by_zpkt(

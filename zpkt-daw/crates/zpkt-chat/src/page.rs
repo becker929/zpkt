@@ -206,6 +206,89 @@ impl Page {
         }))
     }
 
+    /// Creates a new song directly from the page, optionally with starter tracks, and opens it.
+    fn create_song(&self, name: &str, tempo: f64, bars: Option<i64>, starter: &str) -> Result<Value, Wrong> {
+        let project = zpkt_project::song::new(&self.rig, name, tempo, bars, None)?;
+        let starter_lines: &[&str] = match starter {
+            "electronic" | "drums" => &[
+                "+track Kick audio",
+                "+track Hats audio",
+                "+track Bass midi",
+                "+track Chords midi",
+                "+track Lead midi",
+            ],
+            "band" => &["+track Drums audio", "+track Bass audio", "+track Keys midi", "+track Vocals audio"],
+            "" | "blank" => &[],
+            other => {
+                return Err(Wrong::new(format!("unknown starter {other:?} (use blank, electronic, or band)")));
+            }
+        };
+        if !starter_lines.is_empty() {
+            let lines: Vec<String> = starter_lines.iter().map(|s| (*s).to_owned()).collect();
+            let updated = zpkt_project::edits::apply(&project, &lines)?;
+            updated.save()?;
+        }
+        let created_name = project.name().to_owned();
+        self.open(&created_name)
+    }
+
+    fn reference_get(&self, song: &str) -> Result<Value, Wrong> {
+        let talk = self.talk(song)?;
+        let Some(ref_rec) = crate::reference::load(&talk.dir) else {
+            return Ok(json!({"attached": false}));
+        };
+        let mut out = json!({
+            "attached": true,
+            "name": ref_rec["name"],
+            "sheet": ref_rec["sheet"],
+        });
+        let song_file = talk.known();
+        if !song_file.is_empty()
+            && std::path::Path::new(&song_file).is_file()
+            && let Ok(song_sheet) = crate::reference::measure_file(std::path::Path::new(&song_file))
+        {
+            let ref_name = ref_rec["name"].as_str().unwrap_or("reference");
+            let comparison = crate::reference::compare_sheets(&song_sheet, &ref_rec["sheet"], ref_name);
+            if let Ok(project) = talk.load() {
+                let log_file = zpkt_project::logbook::file(&self.rig);
+                let _ = zpkt_project::logbook::heard(
+                    &log_file,
+                    &project,
+                    "reference",
+                    (0.0, project.end_beat()),
+                    &comparison,
+                );
+            }
+            out["comparison"] = comparison;
+        }
+        Ok(out)
+    }
+
+    fn reference_set(&self, song: &str, path: &str) -> Result<Value, Wrong> {
+        let talk = self.talk(song)?;
+        let ref_rec = crate::reference::attach(&talk.dir, std::path::Path::new(path))?;
+        let mut out = json!({
+            "attached": true,
+            "name": ref_rec["name"],
+            "sheet": ref_rec["sheet"],
+        });
+        let song_file = talk.known();
+        if !song_file.is_empty()
+            && std::path::Path::new(&song_file).is_file()
+            && let Ok(song_sheet) = crate::reference::measure_file(std::path::Path::new(&song_file))
+        {
+            let ref_name = ref_rec["name"].as_str().unwrap_or("reference");
+            out["comparison"] = crate::reference::compare_sheets(&song_sheet, &ref_rec["sheet"], ref_name);
+        }
+        Ok(out)
+    }
+
+    fn reference_clear(&self, song: &str) -> Result<Value, Wrong> {
+        let talk = self.talk(song)?;
+        crate::reference::clear(&talk.dir)?;
+        Ok(json!({"attached": false}))
+    }
+
     /// A turn (`crate::chat::Turn`) as the page's card. No path is in it.
     fn take(&self, turn: &Row) -> Value {
         crate::chat::state::build_take(turn, |file| self.sounds.mark(file))
@@ -454,7 +537,8 @@ impl Page {
             self.get(rest, asked)
         } else {
             if asked.method != "POST"
-                || !["/open", "/say", "/send", "/stop", "/keep", "/why", "/save", "/put-back"].contains(&rest)
+                || !["/open", "/new", "/reference", "/say", "/send", "/stop", "/keep", "/why", "/save", "/put-back"]
+                    .contains(&rest)
             {
                 return Reply::not_found();
             }
@@ -481,6 +565,7 @@ impl Page {
                 self.news(whole(of("job").ok_or(Bad::Form)?)?, since)?
             }
             "/versions" => self.versions(song()?)?,
+            "/reference" => self.reference_get(song()?)?,
             "/now" => self.song_now(song()?)?,
             "/whole" => self.whole(song()?, of("had").unwrap_or_default())?,
             _ => {
@@ -528,9 +613,25 @@ impl Page {
         let of = |name: &str| asked.get(name).ok_or(Bad::Form);
         let said = |name: &str, most: usize| Ok::<_, Bad>(py::first(&py::text_of(of(name)?), most).to_owned());
         let whole = |name: &str| py::int(of(name)?).ok_or(Bad::Form);
+        if rest == "/new" {
+            let name = said("name", 80)?;
+            let tempo = asked.get("tempo").and_then(Value::as_f64).unwrap_or(128.0);
+            let bars = asked.get("bars").and_then(py::int);
+            let starter = asked.get("starter").and_then(Value::as_str).unwrap_or("");
+            let told = self.create_song(&name, tempo, bars, starter)?;
+            return Ok(Reply::json(200, &told));
+        }
         let song = &said("song", usize::MAX)?;
         let told = match rest {
             "/open" => self.open(song)?,
+            "/reference" => {
+                if asked.get("clear").and_then(Value::as_bool) == Some(true) {
+                    self.reference_clear(song)?
+                } else {
+                    let path = said("path", 1024)?;
+                    self.reference_set(song, &path)?
+                }
+            }
             // as it was with one model
             "/say" => {
                 let (text, here) = (said("text", 4000)?, asked.get("here").cloned().unwrap_or_default());

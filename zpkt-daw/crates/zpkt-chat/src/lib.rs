@@ -28,6 +28,7 @@ pub mod order;
 pub mod page;
 pub mod play;
 pub mod punch;
+pub mod reference;
 pub mod solo;
 pub mod sound;
 pub mod standing;
