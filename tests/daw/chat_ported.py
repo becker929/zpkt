@@ -16,8 +16,8 @@ MARKS = REPO / "zpkt-daw/crates/zpkt-chat/ported.json"
 
 
 def files() -> list[str]:
-    """Every file of the chat, a kind of edit that came since too."""
-    parts = [*(REPO / "src/zpkt/daw").glob("chat*.py"), *(REPO / "src/zpkt/app/static/chat").iterdir()]
+    """Every frozen Python file of the chat; frontend static assets evolve directly in Rust."""
+    parts = [*(REPO / "src/zpkt/daw").glob("chat*.py")]
     more = ["src/zpkt/daw/openrouter.py", "src/zpkt/daw/offline.py", "src/zpkt/app/chat_page.py",
             "src/zpkt/daw/timeline.py", "src/zpkt/app/outline.py"]  # fmt: skip
     return sorted([*(str(part.relative_to(REPO)) for part in parts), *more])

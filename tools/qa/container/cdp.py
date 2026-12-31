@@ -162,6 +162,7 @@ class CDPClient:
         self.console_errors: list[dict[str, Any]] = []
         self.http_5xx: list[dict[str, Any]] = []
         self.console_all: list[dict[str, Any]] = []
+        self.injected_fault_urls: dict[str, float] = {}
 
         self._reader = threading.Thread(target=self._pump, daemon=True)
         self._reader.start()
@@ -236,17 +237,25 @@ class CDPClient:
         elif method == "Log.entryAdded":
             entry = params.get("entry") or {}
             if entry.get("level") == "error":
-                self.console_errors.append(
-                    {"t": now, "type": "log.error", "text": entry.get("text", ""), "url": entry.get("url", "")}
-                )
+                url = str(entry.get("url", ""))
+                text = str(entry.get("text", ""))
+                # Suppress browser resource-load errors caused by a deliberately injected proxy 503 on the exact same URL
+                injected_at = self.injected_fault_urls.get(url)
+                if injected_at is not None and (now - injected_at) < 10.0 and "503" in text:
+                    return
+                self.console_errors.append({"t": now, "type": "log.error", "text": text, "url": url})
         elif method == "Network.responseReceived":
             resp = params.get("response") or {}
             status = int(resp.get("status") or 0)
             headers = {str(k).lower(): str(v) for k, v in (resp.get("headers") or {}).items()}
-            if status >= 500 and headers.get("x-qa-injected-fault") != "1":
-                self.http_5xx.append(
-                    {"t": now, "status": status, "url": resp.get("url", ""), "statusText": resp.get("statusText", "")}
-                )
+            url = str(resp.get("url", ""))
+            if status >= 500:
+                if headers.get("x-qa-injected-fault") == "1":
+                    self.injected_fault_urls[url] = now
+                else:
+                    self.http_5xx.append(
+                        {"t": now, "status": status, "url": url, "statusText": resp.get("statusText", "")}
+                    )
 
     def send(self, method: str, params: dict[str, Any] | None = None, timeout: float = 15.0) -> dict[str, Any]:
         with self._lock:
