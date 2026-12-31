@@ -143,7 +143,7 @@ fn wanted(message: &str, song: &Row) -> Option<(&'static str, Bars)> {
                 r"\A(?:crop|trim|reduce|shorten|cut|strip|bring) (?:{SONG} )?(?:down )?to (?:only |just )?(?P<w>.+?)(?:,? and {gone} {rest})?\z"
             ),
         ),
-        (KEEP, format!(r"\A(?:crop|trim) (?P<w>.+?)\z")),
+        (KEEP, r"\A(?:crop|trim) (?P<w>.+?)\z".to_owned()),
         (
             KEEP,
             format!(
