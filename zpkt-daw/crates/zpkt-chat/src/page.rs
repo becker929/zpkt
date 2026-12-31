@@ -48,8 +48,7 @@ use zpkt_words::web::{Mount, Reply, Request};
 use zpkt_words::words::BAR;
 use zpkt_words::{No, Row, clock, files, flac, py, rx};
 
-use crate::chat::{Chat, Tell, Turn, Who, old_of};
-use crate::words::rows;
+use crate::chat::{Chat, Tell, Turn, Who};
 use crate::{Wrong, sound, timeline};
 
 /// A request for news waits so long: under the half minute after which a phone gives up.
@@ -209,122 +208,7 @@ impl Page {
 
     /// A turn (`crate::chat::Turn`) as the page's card. No path is in it.
     fn take(&self, turn: &Row) -> Value {
-        let said = |name: &str| py::said(turn, name);
-        let held = |name: &str, or: Value| turn.get(name).cloned().unwrap_or(or);
-        let (versions, edits, kept) = (rows(turn, "versions"), rows(turn, "edits"), said("kept"));
-        let several = !versions.is_empty();
-        let whole_turn = Turn::of(turn);
-        let old = if several { old_of(&whole_turn) } else { "before" };
-        let mut files = vec![(old.to_owned(), said("before"))];
-        if several {
-            files.extend(versions.iter().map(|version| (py::said(version, "name"), py::said(version, "after"))));
-        } else {
-            files.push(("after".into(), said("after")));
-        }
-        let mut whole = Vec::new();
-        if py::yes(turn, "song") || py::yes(turn, "no_sound") {
-            whole.push((old.to_owned(), said("song_before"))); // no sound: the old one plays
-        }
-        if py::yes(turn, "song") && !kept.is_empty() && kept != old {
-            whole.push((kept.clone(), said("song")));
-        }
-        let places: Vec<(i64, i64)> =
-            edits.iter().filter_map(|edit| edit.get("bars").and_then(crate::ears::pair)).collect();
-        let first = places.iter().map(|(first, _)| first).min();
-        let changed = first.zip(places.iter().map(|(_, last)| last).max()).filter(|_| places.len() == edits.len());
-        let mut keys = vec![json!({"key": old, "name": py::capitalized(old)})];
-        if several {
-            keys.extend(versions.iter().map(|version| {
-                let called = version.get("called").unwrap_or(&version["name"]);
-                json!({"key": version["name"], "name": called, "says": version["changed"],
-                       "by": version.get("by"), "means": py::said(version, "says"), "louder": version["louder"], "failed": py::yes(version, "no_sound")})
-            }));
-        } else {
-            let called = Some(said("called")).filter(|called| !called.is_empty()).unwrap_or_else(|| "After".into());
-            keys.push(
-                json!({"key": "after", "name": called, "by": turn.get("by"), "louder": held("louder", Value::Null)}),
-            );
-        }
-        let solos = rows(turn, "solos");
-        if !solos.is_empty() {
-            // tracks alone. The page writes the name of one into a message, and nothing is kept
-            files.truncate(1);
-            keys = vec![json!({"key": old, "name": "All"})];
-            for (n, one) in (1..).zip(&solos) {
-                files.push((format!("solo{n}"), py::said(one, "file")));
-                keys.push(json!({"key": format!("solo{n}"), "name": one["name"], "n": n, "bars": one.get("bars")}));
-            }
-        }
-        let typed = said("typed");
-        let mut doubts = Vec::new();
-        let own = versions.iter().filter(|version| py::said(version, "name") == kept);
-        for doubt in rows(turn, "doubts").into_iter().chain(own.flat_map(|version| rows(version, "doubts"))) {
-            if !doubts.contains(&doubt) {
-                doubts.push(doubt);
-            }
-        }
-        let lines = |of: &[Row]| -> Vec<String> {
-            of.iter().map(|row| format!("{}: {}", py::said(row, "edit"), py::said(row, "why"))).collect()
-        };
-        let marks = |of: &[(String, String)]| -> Row {
-            let marks = of.iter().map(|(key, file)| (key.clone(), self.sounds.mark(file)));
-            marks.filter(|(_, mark)| !mark.is_empty()).map(|(key, mark)| (key, mark.into())).collect()
-        };
-        let used = match kept.as_str() {
-            "" if several || edits.is_empty() => old,
-            "" => "after",
-            kept => kept,
-        };
-        // where one model answered, its words are the turn's. Else each has them for itself
-        let replies = rows(turn, "replies");
-        let mut last = replies.iter().filter(|reply| !crate::words::passed(reply));
-        let sole = last.next().filter(|_| last.next().is_none());
-        let words = |name: &str| {
-            let (own, more) = (sole.map(|reply| py::said(reply, name)).unwrap_or_default(), said(name));
-            let more = if more == own { String::new() } else { more };
-            [own, more].into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(" ")
-        };
-        let told: Vec<Value> = replies
-            .iter()
-            .map(|reply| {
-                json!({"by": reply["by"], "state": reply["state"], "said": py::said(reply, "said"), "failed": py::said(reply, "failed"),
-                       "passed": py::said(reply, "passed"),
-                       "left_out": lines(&rows(reply, "left_out")), "made": reply.get("made").cloned().unwrap_or_else(|| json!([])),
-                       "seconds": reply.get("seconds").and_then(|all| all.get("answer")), "model": py::said(reply, "model")})
-            })
-            .collect();
-        let left_out = [rows(turn, "left_out"), sole.map(|reply| rows(reply, "left_out")).unwrap_or_default()].concat();
-        let left_out: Vec<Row> = left_out.into_iter().fold(vec![], |mut all, row| {
-            all.extend((!all.contains(&row)).then_some(row));
-            all
-        });
-        let by = if said("model").is_empty() {
-            sole.map(|own| py::said(own, "model")).unwrap_or_default()
-        } else {
-            said("model")
-        };
-        let some = !edits.is_empty() || py::yes(turn, "lines") || several || !solos.is_empty();
-        let mut take = json!({
-            "id": held("id", json!(0)), "message": if typed.is_empty() { said("message") } else { typed }, "what": held("changed", json!([])),
-            "said": words("said"), "failed": words("failed"), "doubts": lines(&doubts),
-            // one for each model that was asked, `note` is zpkt's own word on the edits, and `rev` tells old news from new
-            "replies": told, "note": said("said"), "base": said("base"), "rev": held("rev", json!(0)), "land": held("land", held("id", json!(0))),
-            "left_out": lines(&left_out), "no_sound": said("no_sound"), "silent": said("silent"),
-            // the tracks that a sound leaves out, and one line for a field that is long: {field: line}
-            "missing": held("missing", json!([])), "short": held("short", json!({})),
-            "blind": several, "used": used, "picked": !kept.is_empty(),
-            // they are what the message can mean, so each has its name
-            "meant": versions.iter().any(|version| py::yes(version, "says")),
-            "solo": !solos.is_empty(), "in_order": py::yes(turn, "in_order"), // the solos go one after another
-            // {"from", "to"}: bars that you asked to hear. The page plays them itself
-            "plays": turn.get("plays").filter(|plays| zpkt_base::project::truthy(plays)), "keys": if some { keys } else { vec![] },
-            "bars": held("bars", json!([])), "changed": changed.map(|(first, last)| [first, last]),
-            "sounds": marks(&files), "whole": marks(&whole), "seconds": held("seconds", json!({})), "by": by,
-        });
-        if py::yes(turn, "then") {
-            take["then"] = said("then").into(); // the rest of the message, which the page sends once this is done
-        }
-        take
+        crate::chat::state::build_take(turn, |file| self.sounds.mark(file))
     }
 
     // ---- the work -------------------------------------------------------------------------------------------------------
