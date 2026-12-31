@@ -37,7 +37,7 @@ class TimeProfile:
 
 
 RESOURCE_PROFILES: dict[str, ResourceProfile] = {
-    "tight": ResourceProfile("tight", cpus=0.5, memory_mb=640, shm_mb=192),
+    "tight": ResourceProfile("tight", cpus=0.5, memory_mb=896, shm_mb=192),
     "phone": ResourceProfile("phone", cpus=1.0, memory_mb=1024, shm_mb=256),
     "roomy": ResourceProfile("roomy", cpus=2.0, memory_mb=2048, shm_mb=384),
 }

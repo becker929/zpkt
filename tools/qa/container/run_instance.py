@@ -759,6 +759,7 @@ def main() -> int:
                 "--no-sandbox",
                 "--disable-gpu",
                 "--disable-dev-shm-usage",
+                "--renderer-process-limit=1",
                 "--window-size=430,932",
                 "--window-position=0,0",
                 f"--remote-debugging-port={CDP_PORT}",

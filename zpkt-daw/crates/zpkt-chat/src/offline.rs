@@ -256,3 +256,90 @@ pub fn edits(
     }
     Ok((made, got.open))
 }
+
+/// Pure pre-check for the multi-model cascade (`daw_chat_passes_on`): catches ordinal/contextual
+/// references and bulk group gathers that LFM3 (single-turn, no group selector) reliably misreads.
+pub fn needs_context_or_group(song: &Song, text: &str) -> bool {
+    let bare = checks::without_names(song, text, true);
+    // Strip bar ranges like "first 8 bars" or "last 4 bars" before checking ordinal references.
+    let no_bar_ord = rx!(r"(?i)\b(?:first|last)\s+\d+\s+bars?\b").sub(&bare, |_| String::new());
+    let ordinal = rx!(
+        r"(?i)\b(?:first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th|last|former|latter|earlier|previous|(?:one|1)\s+of)\b"
+    );
+    if ordinal.has(&no_bar_ord) {
+        return true;
+    }
+    let all_of_song = rx!(r"(?i)\b(?:all|every)\s+(?:the\s+)?(?:way|song|bars?|time)\b").sub(text, |_| String::new());
+    let bulk = rx!(
+        r"(?i)\b(?:all\s+(?:the\s+)?(?:tracks?|[a-z]+s)|every(?:thing|\s+(?:the\s+)?[a-z]+)|(?:mute|unmute|solo|unsolo)\s+all)\b"
+    );
+    bulk.has(&all_of_song)
+}
+
+/// Pure post-check: rejects LFM3 edits that touch any track not matched in the prompt (hallucination guard).
+pub fn touches_unmentioned_track(song: &Song, text: &str, edits: &[Edit]) -> bool {
+    let message = Message::new(song, text);
+    let mentioned: std::collections::HashSet<&str> =
+        message.hits.iter().flat_map(|hit| hit.names.iter().map(String::as_str)).collect();
+    edits.iter().any(|edit| {
+        edit.get("track").and_then(Value::as_str).is_some_and(|track| !track.is_empty() && !mentioned.contains(track))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn sample_song() -> Song {
+        let state = json!({
+            "bars": 16,
+            "tracks": [
+                {"name": "Kick", "kind": "audio", "on": true, "heard": [[1, 16]], "plays": true},
+                {"name": "Offbeat hat", "kind": "audio", "on": true, "heard": [[1, 16]], "plays": true},
+                {"name": "Closed hats", "kind": "audio", "on": true, "heard": [[1, 16]], "plays": true},
+                {"name": "Bass", "kind": "audio", "on": true, "heard": [[1, 16]], "plays": true},
+                {"name": "Saw chord", "kind": "midi", "on": true, "heard": [[1, 16]], "plays": true},
+                {"name": "Vocals", "kind": "audio", "on": false, "heard": [], "plays": true}
+            ]
+        });
+        checks::song_of(state.as_object().unwrap())
+    }
+
+    #[test]
+    fn cascade_guards_catch_ordinals_bulk_gathers_and_hallucinated_tracks() {
+        let song = sample_song();
+        // Real HW003 regression: LFM3 hallucinated muting Offbeat hat + Closed hats on ordinal chord ask
+        let ordinal_msg = "The third chord is relies one to keep. Mute the first two";
+        assert!(needs_context_or_group(&song, ordinal_msg));
+        let hallucinated: Vec<Edit> = vec![
+            json!({"do": "mute", "track": "Offbeat hat"}).as_object().unwrap().clone(),
+            json!({"do": "mute", "track": "Closed hats"}).as_object().unwrap().clone(),
+        ];
+        assert!(touches_unmentioned_track(&song, ordinal_msg, &hallucinated));
+
+        // Bulk gathers pass on to DeepSeek instead of double-dipping buses or muting Premaster
+        assert!(needs_context_or_group(&song, "all hats down 2 dB in bars 17 to 24"));
+        assert!(needs_context_or_group(&song, "Please unmute all tracks"));
+        assert!(needs_context_or_group(&song, "Unmute one of the drum tracks"));
+        assert!(needs_context_or_group(&song, "mute everything except kick"));
+
+        // Simple named edits and song-wide edits stay fast & local on LFM3
+        for simple in [
+            "bass down 3 dB",
+            "unmute the vocals",
+            "mute Offbeat hat in bars 1 to 4",
+            "mute kick in the first 8 bars",
+            "keep kick muted all song",
+            "tempo 130",
+        ] {
+            assert!(!needs_context_or_group(&song, simple), "should keep {simple:?} local on LFM3");
+        }
+        let valid_bass: Vec<Edit> =
+            vec![json!({"do": "level", "track": "Bass", "by": -3}).as_object().unwrap().clone()];
+        assert!(!touches_unmentioned_track(&song, "bass down 3 dB", &valid_bass));
+        let valid_tempo: Vec<Edit> = vec![json!({"do": "tempo", "to": 130}).as_object().unwrap().clone()];
+        assert!(!touches_unmentioned_track(&song, "tempo 130", &valid_tempo));
+    }
+}
