@@ -462,11 +462,8 @@ fn came_of(row: &Row, tells: &[String]) -> String {
             "" | "now" => "None of them is made.".to_owned(),
             kept => format!("The person took {kept}, and it is made."),
         };
-        let kept_edits = versions
-            .iter()
-            .find(|v| py::said(v, "name") == kept)
-            .map(|v| rows(v, "edits"))
-            .unwrap_or_default();
+        let kept_edits =
+            versions.iter().find(|v| py::said(v, "name") == kept).map(|v| rows(v, "edits")).unwrap_or_default();
         let since = crate::time::since(&kept_edits);
         return format!("(Offered to choose from. {made})\n{}{since}", each.collect::<Vec<_>>().join("\n"));
     }

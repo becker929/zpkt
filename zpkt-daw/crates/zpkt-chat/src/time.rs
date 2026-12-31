@@ -72,8 +72,7 @@ fn edit(does: &str, (first, last): Bars, song: i64) -> Edit {
 
 // ---- the words -------------------------------------------------------------------------------------------------------------
 
-const SONG: &str =
-    r"(?:(?:the|my|this) )?(?:(?:whole|entire|full) )?(?:song|track|arrangement|project|thing|piece|tune|timeline|it|everything)";
+const SONG: &str = r"(?:(?:the|my|this) )?(?:(?:whole|entire|full) )?(?:song|track|arrangement|project|thing|piece|tune|timeline|it|everything)";
 const GO: &str = r"(?:delete|remove|erase|get rid of|throw (?:out|away)|take out|cut out)";
 const TO: &str = r"\s*(?:-|\x{2013}|to|thru|through|until|till)\s*";
 
@@ -389,9 +388,9 @@ pub fn times<S: AsRef<str>>(lines: &[S]) -> Vec<Time> {
 
 /// What the model has to know behind an earlier message whose edits took time out, "" for others.
 pub fn since(edits: &[Edit]) -> String {
-    let some = edits.iter().filter(|edit| {
-        matches!(do_of(edit), KEEP | DELETE) && !(do_of(edit) == DELETE && py::yes(edit, "tail"))
-    });
+    let some = edits
+        .iter()
+        .filter(|edit| matches!(do_of(edit), KEEP | DELETE) && !(do_of(edit) == DELETE && py::yes(edit, "tail")));
     let each: Vec<String> = some
         .map(|edit| {
             let (first, last) = bars_of(edit);
