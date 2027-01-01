@@ -31,6 +31,7 @@ USABILITY_DIR = Path(__file__).resolve().parent
 if str(USABILITY_DIR) not in sys.path:
     sys.path.insert(0, str(USABILITY_DIR))
 
+from hf_telemetry import format_hf_summary  # noqa: E402
 from jank_scenarios import JANK_CATEGORIES  # noqa: E402
 
 OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -61,6 +62,27 @@ SYSTEM_PROMPT = (
     "You are given two screenshots (before and after an interaction or state render) plus factual DOM geometry "
     "and performance metrics. Decide whether the AFTER state exhibits a genuine usability defect ('jank') or "
     "is clean and usable ('good').\n\n"
+    "Allowed category values:\n"
+    + ", ".join(ALLOWED_CATEGORIES)
+    + "\n\nRespond ONLY with a single JSON object with keys:\n"
+    '{"verdict": "jank" | "good", "category": "<one allowed category>", '
+    '"severity": "critical" | "high" | "medium" | "low" | "none", '
+    '"description": "<one concise sentence describing the defect or confirming clean UI>"}'
+)
+
+
+SYSTEM_PROMPT_HF = (
+    "You are a mobile web usability & visual QA judge auditing a 430x932 mobile DAW chat interface (/daw/chat). "
+    "You are given a compact 6-frame action contact sheet (3x2 grid ordered left-to-right, top-to-bottom across "
+    "time from t=0ms before action through ~880ms after action — or before/after screenshots if no filmstrip is "
+    "present) PLUS factual DOM geometry, performance metrics, and high-frequency temporal telemetry "
+    "(60Hz frame-pacing freezes, click-to-effect causality, playhead trajectory/velocity/bounds/duplicates, "
+    "anchor Y-jumps/CLS, busy-spinner stagnation, and per-frame pixel diffs).\n\n"
+    "Use BOTH the visual frames AND the high-frequency temporal telemetry to catch visual AND temporal bugs "
+    "(such as unresponsive_control when a click causes 0 DOM/fetch/state/pixel change, main_thread_stall when "
+    "max_freeze_ms>=150 or stall_bursts>=1, stuck_playhead when playing with <1px motion/hidden/out-of-bounds/"
+    "duplicate playhead, layout_shift_cls when anchors jump >=8px or CLS>=0.1, stuck_loading when busy spinners "
+    "stagnate >=400ms, and stale_state). Do NOT flag clean, stable, responsive states.\n\n"
     "Allowed category values:\n"
     + ", ".join(ALLOWED_CATEGORIES)
     + "\n\nRespond ONLY with a single JSON object with keys:\n"
@@ -195,10 +217,69 @@ def summarize_packet_telemetry(dom_audit: dict[str, Any], metrics: dict[str, Any
     }
 
 
-def build_judge_messages(packet_dir: Path, *, include_oracle_findings: bool = False) -> list[dict[str, Any]]:
+def _format_hf_human_lines(hf_summary: dict[str, Any], timestamps_ms: list[int] | None = None) -> str:
+    """Format a crisp human-readable temporal summary block for the vision judge."""
+    fp = hf_summary.get("frame_pacing") or {}
+    ph = hf_summary.get("playhead") or {}
+    ls = hf_summary.get("layout_stability") or {}
+    bl = hf_summary.get("busy_liveness") or {}
+    cc = hf_summary.get("click_causality")
+
+    lines = [
+        "High-Frequency Temporal Telemetry:",
+        (
+            f"- Frame pacing (60Hz): frames={fp.get('frame_count', 0)}, "
+            f"p95={fp.get('p95_frame_ms', 0)}ms, max_freeze={fp.get('max_freeze_ms', 0)}ms, "
+            f"dropped(>25ms)={fp.get('dropped_frames_over_25ms', 0)}, "
+            f"stall_bursts(>100ms)={fp.get('stall_bursts_over_100ms', 0)}"
+        ),
+        (
+            f"- Playhead: visible={ph.get('visible')}, hidden={ph.get('hidden')}, "
+            f"displacement={ph.get('displacement_px', 0)}px, velocity={ph.get('px_per_sec', 0)}px/s, "
+            f"monotonic={ph.get('monotonic')}, out_of_bounds={ph.get('out_of_bounds')}, "
+            f"duplicate_playheads={ph.get('duplicate_playheads')}, "
+            f"ui_playing={ph.get('ui_playing')}, player_playing={ph.get('player_playing')}"
+        ),
+        (
+            f"- Layout stability: max_anchor_jump={ls.get('max_anchor_jump_px', 0)}px "
+            f"(worst={ls.get('worst_anchor')}), cls={ls.get('cls', 0)}, user_scrolled={ls.get('user_scrolled')}"
+        ),
+        (
+            f"- Busy/spinner liveness: stagnant_busy={bl.get('stagnant_busy_ms', 0)}ms, "
+            f"still_active={bl.get('busy_still_active')}, selectors={bl.get('busy_selectors', [])}, "
+            f"progress_events={bl.get('busy_progress_events', 0)}"
+        ),
+    ]
+    if isinstance(cc, dict):
+        lines.append(
+            f"- Click causality ({cc.get('probe_selector')}): enabled={cc.get('target_enabled')}, "
+            f"dom_mutations={cc.get('dom_mutations', 0)}, fetch_count={cc.get('fetch_count', 0)}, "
+            f"tab_changed={cc.get('active_tab_changed')}, modal_changed={cc.get('modal_changed')}, "
+            f"player_changed={cc.get('player_changed')}, target_state_changed={cc.get('target_state_changed')}, "
+            f"first_effect_ms={cc.get('first_effect_ms')}"
+        )
+    if "max_changed_pixels_pct" in hf_summary:
+        diffs = hf_summary.get("filmstrip_pixel_diffs") or []
+        diff_str = ", ".join(f"+{d.get('t_ms', 0)}ms:{d.get('changed_pixels_pct', 0)}%" for d in diffs)
+        lines.append(
+            f"- Filmstrip pixel diff vs frame 0: max={hf_summary.get('max_changed_pixels_pct', 0)}% ({diff_str})"
+        )
+    if timestamps_ms:
+        lines.append(f"- Contact sheet frame timestamps (ms): {timestamps_ms}")
+    return "\n".join(lines)
+
+
+def build_judge_messages(
+    packet_dir: Path,
+    *,
+    include_oracle_findings: bool = False,
+    high_freq: bool = False,
+) -> list[dict[str, Any]]:
     """Build OpenRouter multi-modal chat messages from a packet WITHOUT reading ground_truth.json."""
     before_path = packet_dir / "before.png"
     after_path = packet_dir / "after.png"
+    filmstrip_path = packet_dir / "filmstrip.png"
+    hf_telemetry_path = packet_dir / "hf_telemetry.json"
     metrics_path = packet_dir / "metrics.json"
     dom_audit_path = packet_dir / "dom_audit.json"
 
@@ -217,25 +298,55 @@ def build_judge_messages(packet_dir: Path, *, include_oracle_findings: bool = Fa
             for f in (oa.get("findings") or [])[:15]
         ]
 
+    hf_text_block = ""
+    filmstrip_timestamps: list[int] = []
+    if high_freq and hf_telemetry_path.is_file():
+        hf_raw = json.loads(hf_telemetry_path.read_text(encoding="utf-8"))
+        hf_data = hf_raw.get("hf_data") or {}
+        pixel_diffs = hf_raw.get("pixel_diffs") or []
+        filmstrip_timestamps = list((hf_raw.get("filmstrip") or {}).get("timestamps_ms") or [])
+        hf_findings = (hf_raw.get("hf_findings") or []) if include_oracle_findings else None
+        hf_summary = format_hf_summary(hf_data, pixel_diffs=pixel_diffs, hf_findings=hf_findings)
+        if hf_summary:
+            summary["high_frequency_temporal_summary"] = hf_summary
+            hf_text_block = "\n\n" + _format_hf_human_lines(hf_summary, timestamps_ms=filmstrip_timestamps)
+
+    use_filmstrip = high_freq and filmstrip_path.is_file()
+    intro = (
+        "Inspect the 6-frame action contact sheet (3x2 grid) of /daw/chat (mobile 430x932 viewport) "
+        "along with the factual DOM, performance, and high-frequency temporal summary below. Return ONLY valid JSON."
+        if use_filmstrip
+        else "Inspect the BEFORE and AFTER screenshots of /daw/chat (mobile 430x932 viewport) "
+        "along with the factual DOM & performance summary below. Return ONLY valid JSON."
+    )
+
     user_parts: list[dict[str, Any]] = [
         {
             "type": "text",
             "text": (
-                "Inspect the BEFORE and AFTER screenshots of /daw/chat (mobile 430x932 viewport) "
-                "along with the factual DOM & performance summary below. Return ONLY valid JSON.\n\n"
-                f"DOM & Performance Summary:\n```json\n{json.dumps(summary, indent=2)}\n```"
+                f"{intro}{hf_text_block}\n\nDOM & Performance Summary:\n```json\n{json.dumps(summary, indent=2)}\n```"
             ),
         }
     ]
-    if before_path.is_file():
-        user_parts.append({"type": "text", "text": "Image 1: BEFORE screenshot"})
-        user_parts.append({"type": "image_url", "image_url": {"url": _encode_png_data_url(before_path)}})
-    if after_path.is_file():
-        user_parts.append({"type": "text", "text": "Image 2: AFTER screenshot"})
-        user_parts.append({"type": "image_url", "image_url": {"url": _encode_png_data_url(after_path)}})
+    if use_filmstrip:
+        ts_note = f" at timestamps {filmstrip_timestamps} ms" if filmstrip_timestamps else ""
+        user_parts.append(
+            {
+                "type": "text",
+                "text": f"Image 1: 6-frame action contact sheet (3x2 grid, left-to-right top-to-bottom{ts_note})",
+            }
+        )
+        user_parts.append({"type": "image_url", "image_url": {"url": _encode_png_data_url(filmstrip_path)}})
+    else:
+        if before_path.is_file():
+            user_parts.append({"type": "text", "text": "Image 1: BEFORE screenshot"})
+            user_parts.append({"type": "image_url", "image_url": {"url": _encode_png_data_url(before_path)}})
+        if after_path.is_file():
+            user_parts.append({"type": "text", "text": "Image 2: AFTER screenshot"})
+            user_parts.append({"type": "image_url", "image_url": {"url": _encode_png_data_url(after_path)}})
 
     return [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": SYSTEM_PROMPT_HF if high_freq else SYSTEM_PROMPT},
         {"role": "user", "content": user_parts},
     ]
 
@@ -490,6 +601,7 @@ def run_benchmark(
     dry_run: bool = False,
     concurrency: int = 1,
     include_oracle_findings: bool = False,
+    high_freq: bool = False,
     out_dir: Path | None = None,
     caller: Callable[..., dict[str, Any]] = call_openrouter,
 ) -> dict[str, Any]:
@@ -514,6 +626,8 @@ def run_benchmark(
             "total_spend_usd": round(total_spend, 6),
             "budget_exhausted": budget_exhausted,
             "dry_run": dry_run,
+            "high_freq": high_freq,
+            "hybrid": include_oracle_findings,
             "models": model_results,
             "predictions": all_predictions,
         }
@@ -525,7 +639,11 @@ def run_benchmark(
                 budget_exhausted = True
                 return None
 
-        messages = build_judge_messages(pdir, include_oracle_findings=include_oracle_findings)
+        messages = build_judge_messages(
+            pdir,
+            include_oracle_findings=include_oracle_findings,
+            high_freq=high_freq,
+        )
         if dry_run:
             return JudgePrediction(
                 scenario_id=sid,
@@ -638,6 +756,8 @@ def format_markdown_report(report: dict[str, Any]) -> str:
         "",
         f"- **Generated:** {report.get('generated_at', '')}",
         f"- **Scenarios:** {report.get('scenario_count', 0)}",
+        f"- **High-Freq Temporal Mode:** {report.get('high_freq', False)}",
+        f"- **Hybrid Oracles:** {report.get('hybrid', False)}",
         f"- **Total Spend:** ${report.get('total_spend_usd', 0.0):.4f} / ${report.get('max_dollars', 3.0):.2f} cap",
         f"- **Budget Exhausted:** {report.get('budget_exhausted', False)}",
         "",
@@ -697,7 +817,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int, default=None, help="Optional max scenarios to evaluate per model")
     parser.add_argument("--concurrency", type=int, default=1, help="Parallel OpenRouter requests per model")
     parser.add_argument(
-        "--hybrid", action="store_true", help="Include deterministic ux_oracles findings in judge prompt"
+        "--hybrid", action="store_true", help="Include deterministic ux_oracles and HF findings in judge prompt"
+    )
+    parser.add_argument(
+        "--high-freq",
+        action="store_true",
+        help="Send filmstrip.png (if present) and high_frequency_temporal_summary to the vision judge",
     )
     parser.add_argument("--dry-run", action="store_true", help="Validate packets & prompt assembly without API calls")
     args = parser.parse_args(argv)
@@ -717,6 +842,7 @@ def main(argv: list[str] | None = None) -> int:
         dry_run=args.dry_run,
         concurrency=args.concurrency,
         include_oracle_findings=args.hybrid,
+        high_freq=args.high_freq,
         out_dir=args.out_dir,
     )
 
