@@ -468,16 +468,102 @@
   $("vclose").onclick = () => $("versions").close();
   $("versions").onclick = e => { if (e.target === $("versions")) $("versions").close(); };   // a tap beside it
 
+  // ---- new song sheet (/daw/chat/new)
+  async function reloadSongs(pick) {
+    const got = await ChatApi.songs();
+    const list = got.songs || [];
+    const chosen = pick && list.includes(pick) ? pick : list[0] || "";
+    $("song").replaceChildren(...list.map(n => make("option", { value: n, textContent: n, selected: n === chosen })));
+    return chosen;
+  }
+  $("new-btn").onclick = () => { $("nsays").textContent = ""; $("nname").value = ""; $("newsong").showModal(); $("nname").focus(); };
+  $("nclose").onclick = () => $("newsong").close();
+  $("newsong").onclick = e => { if (e.target === $("newsong")) $("newsong").close(); };
+  $("nform").onsubmit = async e => {
+    e.preventDefault();
+    const name = $("nname").value.trim(); if (!name) return;
+    const tempo = Number($("ntempo").value) || 128, bars = Number($("nbars").value) || 16, starter = $("nstarter").value || "electronic";
+    const btn = $("nform").querySelector("button[type=submit]");
+    btn.disabled = true; $("nsays").textContent = "Creating…";
+    try {
+      const got = await ChatApi.createSong(name, tempo, bars, starter);
+      const made = got.song?.name || name;
+      $("newsong").close();
+      await reloadSongs(made);
+      await begin(made);
+    } catch (err) { $("nsays").textContent = err.message; }
+    finally { btn.disabled = false; }
+  };
+
+  // ---- reference track sheet (/daw/chat/reference)
+  function showRef(data) {
+    const on = !!(data && data.attached);
+    $("ref-btn").classList.toggle("on", on);
+    $("rinfo").hidden = !on;
+    if (on) {
+      $("rname").textContent = `Attached: ${data.name || "reference"}`;
+      $("rcomp").textContent = data.comparison?.summary || "Attached. Tap Compare in chat to hear how this song stacks up.";
+    } else {
+      $("rname").textContent = ""; $("rcomp").textContent = "";
+    }
+  }
+  async function loadRef(songName) {
+    if (!songName) return showRef(null);
+    try {
+      const got = await ChatApi.reference(songName);
+      if (S.song?.name === songName) showRef(got);
+      return got;
+    } catch { return null; }
+  }
+  $("ref-btn").onclick = async () => {
+    if (!S.song) return;
+    $("rsays").textContent = ""; $("rpath").value = "";
+    $("reference").showModal(); $("reference").focus();
+    const got = await loadRef(S.song.name);
+    if (!got || !got.attached) $("rsays").textContent = "No reference attached yet. Paste a local WAV path below.";
+  };
+  $("rclose").onclick = () => $("reference").close();
+  $("reference").onclick = e => { if (e.target === $("reference")) $("reference").close(); };
+  $("rform").onsubmit = async e => {
+    e.preventDefault();
+    if (!S.song) return;
+    const path = $("rpath").value.trim(); if (!path) return;
+    const btn = $("rform").querySelector("button[type=submit]");
+    btn.disabled = true; $("rsays").textContent = "Measuring reference…";
+    try {
+      const got = await ChatApi.setReference(S.song.name, path);
+      showRef(got); $("rpath").value = ""; $("rsays").textContent = "Reference attached.";
+    } catch (err) { $("rsays").textContent = err.message; }
+    finally { btn.disabled = false; }
+  };
+  $("rclear").onclick = async () => {
+    if (!S.song) return;
+    $("rclear").disabled = true;
+    try {
+      await ChatApi.clearReference(S.song.name);
+      showRef(null); $("rsays").textContent = "Reference removed.";
+    } catch (err) { $("rsays").textContent = err.message; }
+    finally { $("rclear").disabled = false; }
+  };
+  $("rcompare").onclick = () => {
+    $("reference").close();
+    $("in").value = "How does this compare to the reference?";
+    $("in").dispatchEvent(new Event("input", { bubbles: true }));
+    $("send").click();
+  };
+
   // ---- a song
   let opening = 0;
   async function begin(name) {
     const mine = ++opening;
     if ($("versions").open) $("versions").close();
+    if ($("newsong").open) $("newsong").close();
+    if ($("reference").open) $("reference").close();
     Player.stop(); Object.assign(S, { takes: [], turns: [], open: null, about: null, busy: false, going: 0, line: Promise.resolve(), listened: false }); $("list").replaceChildren();
     try {
       const got = await ChatApi.open(name);
       if (mine !== opening) return;
-      S.song = got.song; S.on = got.on; S.models = got.models || null; pills(); if (typeof Whole !== "undefined") Whole.open(got.song); $("about").textContent = `${+got.song.tempo.toFixed(2)} bpm`;
+      S.song = got.song; S.on = got.on; S.models = got.models || null; pills(); if (typeof Whole !== "undefined") Whole.open(got.song); $("about").textContent = `${+got.song.tempo.toFixed(2)} bpm`; loadRef(got.song.name);
       try { localStorage.setItem("zpkt.chat.song", name); } catch { /* it opens the newest one then */ }
       const takes = got.takes.filter(t => t.keys.length).map(taken), song = blank(), last = takes.at(-1);
       song.start = last?.bars.length ? around(last.bars[0]) : 1;
@@ -499,9 +585,10 @@
     try {
       try { S.to = localStorage.getItem("zpkt.chat.to") || S.to; } catch { /* no memory here */ }
       const got = await ChatApi.songs(); let was = ""; try { was = localStorage.getItem("zpkt.chat.song") || ""; } catch { /* no memory here */ }
-      if (!got.songs.length) return say("There are no songs yet: zpkt daw new NAME --tempo 128");
+      $("song").onchange = () => begin($("song").value);
+      if (!got.songs.length) return say("No songs yet — tap + New to create one.");
       const first = got.songs.includes(was) ? was : got.songs[0];
-      $("song").replaceChildren(...got.songs.map(n => make("option", { value: n, textContent: n, selected: n === first }))); $("song").onchange = () => begin($("song").value);
+      $("song").replaceChildren(...got.songs.map(n => make("option", { value: n, textContent: n, selected: n === first })));
       begin(first);
     } catch (e) { say(e.message, true); }
   })();

@@ -10,7 +10,7 @@
 </head>
 <body>
 <div id="app">
-  <header><div class="mid"><a id="home" href="/" aria-label="Homepage"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></a><select id="song" aria-label="Song"></select><svg id="down" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg><span id="about"></span><button type="button" id="shelf">Versions</button></div></header>
+  <header><div class="mid"><a id="home" href="/" aria-label="Homepage"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></a><select id="song" aria-label="Song"></select><svg id="down" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg><span id="about"></span><button type="button" id="new-btn" class="hbtn" aria-label="New song">+ New</button><button type="button" id="ref-btn" class="hbtn" aria-label="Reference track">Ref</button><button type="button" id="shelf" class="hbtn">Versions</button></div></header>
   <nav id="tabs" role="tablist" aria-label="What is shown"><div class="mid">
     <button type="button" role="tab" id="tab-chat" aria-controls="chat" aria-selected="true">Chat</button>
     <button type="button" role="tab" id="tab-whole" aria-controls="whole" aria-selected="false">Song</button>
@@ -41,10 +41,43 @@
   </div>
 </div>
 <dialog id="versions" aria-labelledby="vtitle">
-  <div class="top"><h2 id="vtitle">Versions</h2><button type="button" id="vclose" aria-label="Close">✕</button></div>
+  <div class="top"><h2 id="vtitle">Versions</h2><button type="button" id="vclose" class="xclose" aria-label="Close">✕</button></div>
   <form id="vsave"><input id="vname" type="text" placeholder="A name, if you like" aria-label="Name of the version" maxlength="80" autocomplete="off" enterkeyhint="done"><button type="submit">Save</button></form>
   <p id="vsays" role="status"></p>
   <ul id="vlist"></ul>
+</dialog>
+<dialog id="newsong" aria-labelledby="ntitle">
+  <div class="top"><h2 id="ntitle">New song</h2><button type="button" id="nclose" class="xclose" aria-label="Close">✕</button></div>
+  <form id="nform" class="sform">
+    <input id="nname" type="text" placeholder="Song name" aria-label="Song name" maxlength="80" autocomplete="off" required>
+    <div class="srow">
+      <label>BPM <input id="ntempo" type="number" value="128" min="40" max="300" step="1" aria-label="Tempo BPM"></label>
+      <label>Bars <input id="nbars" type="number" value="16" min="1" max="512" step="1" aria-label="Length in bars"></label>
+    </div>
+    <select id="nstarter" aria-label="Starter template">
+      <option value="electronic">Electronic (Kick, Hats, Bass, Chords, Lead)</option>
+      <option value="band">Band (Drums, Bass, Keys, Vocals)</option>
+      <option value="blank">Blank song</option>
+    </select>
+    <button type="submit" class="sprimary">Create song</button>
+  </form>
+  <p id="nsays" class="ssays" role="status"></p>
+</dialog>
+<dialog id="reference" aria-labelledby="rtitle">
+  <div class="top"><h2 id="rtitle">Reference track</h2><button type="button" id="rclose" class="xclose" aria-label="Close">✕</button></div>
+  <p id="rsays" class="ssays" role="status"></p>
+  <div id="rinfo" hidden>
+    <p id="rname"></p>
+    <p id="rcomp" class="ssays"></p>
+    <div class="srow">
+      <button type="button" id="rcompare" class="sprimary">Compare in chat</button>
+      <button type="button" id="rclear" class="ssec">Remove</button>
+    </div>
+  </div>
+  <form id="rform" class="sform">
+    <input id="rpath" type="text" placeholder="/path/to/reference.wav" aria-label="Reference WAV path" maxlength="400" autocomplete="off" required>
+    <button type="submit" class="sprimary">Attach reference</button>
+  </form>
 </dialog>
 <script src="/daw/chat/player.js"></script>
 <script src="/daw/chat/chat-api.js"></script>
