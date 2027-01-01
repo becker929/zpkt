@@ -121,7 +121,7 @@ footer{flex:none;border-top:1px solid var(--line);background:var(--bg);padding:8
 #to{display:flex;gap:6px;padding:8px 12px 0}
 .to{flex:1 1 0;min-height:52px;display:flex;flex-wrap:wrap;place-content:center;align-items:center;gap:1px 6px;padding:4px 2px;border:1.5px solid var(--line);border-radius:26px;background:var(--panel)}
 .to small{flex:0 0 100%;font-size:12px;font-weight:600;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;padding:0 2px}
-@media (max-width:440px){#to{gap:4px;padding:8px 8px 0}.to small{font-size:11px}}
+@media (max-width:440px){#to{gap:4px;padding:8px 8px 0}.to small{font-size:10px;letter-spacing:-.02em}}
 .to.first{background:var(--acc);color:var(--acc-ink)}
 .to:disabled,.to[aria-disabled=true]{opacity:.45}
 .to.thinks:disabled{opacity:.9;animation:wait .6s infinite alternate}
@@ -174,7 +174,8 @@ dialog button:disabled{opacity:.45}
 .sform input,.sform select{width:100%;font-size:16px;min-height:48px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:0 10px}
 .srow{display:flex;gap:8px;align-items:center}
 .srow label{flex:1;display:grid;gap:4px;font-size:13px;color:var(--mute)}
-.srow button{flex:1}
+.srow input,.srow select{flex:1 1 0;width:auto;min-width:0}
+.srow button{flex:1 1 0;white-space:nowrap}
 .sprimary,.ssec{min-height:48px;padding:0 16px;border:1.5px solid var(--line);border-radius:8px;font-weight:600}
 .sprimary{background:var(--ink);color:var(--bg)}
 .ssec{background:var(--panel);color:var(--ink)}
@@ -190,7 +191,8 @@ dialog button:disabled{opacity:.45}
 .otog input{flex:none;width:22px;height:22px;margin:0;accent-color:var(--ink)}
 .otog span{flex:1;display:grid;gap:2px}
 .otog b{font-size:14px;line-height:1.2}
-.otog small{color:var(--mute);font-size:12px;line-height:1.25}
+.otog small{color:var(--mute);font-size:12px;line-height:1.25;min-height:2.5em}
+#osays{min-height:2.7em}
 .ont{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:0 0 10px;padding:8px 10px;border:1px solid var(--hair);border-radius:10px;background:var(--bg);font-size:12px}
 .ont dt{font-weight:700;white-space:nowrap}
 .ont dd{margin:0;color:var(--mute);overflow-wrap:anywhere}
