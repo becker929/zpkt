@@ -20,6 +20,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     fonts-dejavu-core \
     procps \
+    pulseaudio \
+    pulseaudio-utils \
     python3 \
     xvfb \
     && rm -rf /var/lib/apt/lists/*
