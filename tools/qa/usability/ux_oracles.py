@@ -1076,7 +1076,11 @@ def evaluate_state_coherence(snapshot: dict[str, Any]) -> list[OracleFinding]:
                                     f"Partial dark-mode leak: {chrome_name} has bright background "
                                     f"(luminance={c_lum:.2f}) while page body is dark (luminance={body_lum:.2f})"
                                 ),
-                                details={"chrome": chrome_name, "chrome_luminance": round(c_lum, 3), "body_luminance": round(body_lum, 3)},
+                                details={
+                                    "chrome": chrome_name,
+                                    "chrome_luminance": round(c_lum, 3),
+                                    "body_luminance": round(body_lum, 3),
+                                },
                             )
                         )
     return findings

@@ -210,7 +210,12 @@ def summarize_packet_telemetry(dom_audit: dict[str, Any], metrics: dict[str, Any
         "playhead": snap.get("playhead"),
         "player": snap.get("player"),
         "oracle_findings": [
-            {"oracle": f.get("oracle"), "severity": f.get("severity"), "selector": f.get("selector"), "message": f.get("message")}
+            {
+                "oracle": f.get("oracle"),
+                "severity": f.get("severity"),
+                "selector": f.get("selector"),
+                "message": f.get("message"),
+            }
             for f in ((dom_audit.get("oracle_audit") or {}).get("findings") or [])
         ][:12],
         "performance": {
