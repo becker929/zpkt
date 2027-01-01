@@ -173,6 +173,7 @@ dialog button:disabled{opacity:.45}
 .ssays.bad{color:var(--bad)}
 .sform{display:grid;gap:10px;margin-top:8px}
 .sform input,.sform select{width:100%;font-size:16px;min-height:48px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:0 10px}
+.sform select{-webkit-appearance:none;appearance:none;height:48px;padding-right:28px}
 .sform input[aria-invalid=true],.sform input:user-invalid{border-color:var(--bad)}
 .srow{display:flex;gap:8px;align-items:center}
 .srow label{flex:1;display:grid;gap:4px;font-size:13px;color:var(--mute)}
@@ -197,6 +198,7 @@ dialog button:disabled{opacity:.45}
 #osays{min-height:2.7em}
 .ont{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:0 0 10px;padding:8px 10px;border:1px solid var(--hair);border-radius:10px;background:var(--bg);font-size:12px}
 .ont:empty{display:none}
+@media (max-height:540px){dialog#options .ont{max-height:72px;overflow-y:auto}dialog#options .otog small{min-height:0}#osays{min-height:19px}}
 .ont dt{font-weight:700;white-space:nowrap}
 .ont dd{margin:0;color:var(--mute);overflow-wrap:anywhere}
 .alist{list-style:none;margin:0;padding:0}
