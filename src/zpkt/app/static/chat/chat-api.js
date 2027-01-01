@@ -29,6 +29,10 @@ const ChatApi = (() => {
   return {
     songs: () => ask("/songs.json"),
     open: song => ask("/open", { song }),
+    createSong: (name, tempo, bars, starter) => ask("/new", { name, tempo, bars, starter }),
+    reference: song => ask(`/reference?song=${encodeURIComponent(song)}`),
+    setReference: (song, path) => ask("/reference", { song, path }),
+    clearReference: song => ask("/reference", { song, clear: true }),
     say: async (song, text, here, on) => follow((await ask("/say", { song, text, here })).job, on),
     send: (song, to, what, here) => once("/send", { song, to, ...what, here, key: tap() }),   // {job, id} of its turn. `what`: {text} or {of: turn}
     stop: (song, id, to) => ask("/stop", { song, id, to }),

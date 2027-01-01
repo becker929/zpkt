@@ -747,6 +747,42 @@ class Harness:
         self.safe_reload(f"post_{kind}")
         self.wait_settled(timeout_s=20.0, label=f"post_{kind}")
 
+    def exercise_new_song_and_ref_ui(self) -> None:
+        """Drive the phone-native +New song and Reference track dialogs end-to-end."""
+        # Open +New modal, create a band starter song, verify it opens cleanly, then switch back
+        if self.click("#new-btn", "open_new_song"):
+            time.sleep(max(0.08, 0.25 / self.speed))
+            new_name = f"ui_song_{self.actions}"
+            self.cdp.evaluate(
+                f"""(() => {{
+                  const n = document.getElementById("nname");
+                  if (!n) return false;
+                  n.value = {json.dumps(new_name)};
+                  document.getElementById("nstarter").value = "band";
+                  document.getElementById("nform").requestSubmit();
+                  return true;
+                }})()"""
+            )
+            time.sleep(max(0.25, 0.6 / self.speed))
+            self.wait_ready(timeout_s=15.0)
+            self.switch_song(SONG_A)
+            time.sleep(max(0.15, 0.4 / self.speed))
+        # Open Reference modal, attach WAV via form, click Compare in chat
+        if self.click("#ref-btn", "open_ref"):
+            time.sleep(max(0.1, 0.25 / self.speed))
+            self.cdp.evaluate(
+                f"""(() => {{
+                  const p = document.getElementById("rpath");
+                  if (!p) return false;
+                  p.value = {json.dumps(str(self.ref_wav))};
+                  document.getElementById("rform").requestSubmit();
+                  return true;
+                }})()"""
+            )
+            time.sleep(max(0.25, 0.6 / self.speed))
+            self.click("#rcompare", "ref_compare_chat", action_tag="send_deterministic")
+            self.wait_settled(label="ref_compare_ui")
+
     def run_golden(self, deadline: float) -> None:
         steps: list[tuple[str, Any]] = [
             (
@@ -777,13 +813,7 @@ class Harness:
                 ),
             ),
             ("stop_midflight", self.try_stop_midflight),
-            (
-                "ref_compare",
-                lambda: (
-                    self.send_chat("compare to reference", action_tag="send_deterministic"),
-                    self.wait_settled(label="ref"),
-                ),
-            ),
+            ("ref_compare", self.exercise_new_song_and_ref_ui),
             (
                 "det_play_solo",
                 lambda: (

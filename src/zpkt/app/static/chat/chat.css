@@ -16,10 +16,11 @@ button:disabled{cursor:default}
 .mid{width:100%;max-width:720px;margin:0 auto}
 
 header{flex:none;background:var(--panel);border-bottom:1px solid var(--line);padding:env(safe-area-inset-top) 0 0}
-header .mid{display:flex;align-items:center;gap:10px;padding:4px 12px}
+header .mid{display:flex;align-items:center;gap:6px;padding:4px 12px}
 #song{-webkit-appearance:none;appearance:none;color:var(--ink);font-size:16px;font-weight:700;border:0;background:none;min-height:44px;flex:1;text-overflow:ellipsis;padding:0;margin:0}
 #home{flex:none;width:44px;height:44px;margin-left:-12px;display:grid;place-items:center;color:var(--ink)}
-#about{color:var(--mute);font-size:13px;white-space:nowrap}
+#about{color:var(--mute);font-size:12px;white-space:nowrap}
+@media (max-width:440px){#about{display:none}}
 
 /* the chat and the whole song: two tabs of one page. They lie over each other, so each one keeps its size, its place and
    what was typed in it while the other is seen */
@@ -150,20 +151,30 @@ footer{flex:none;border-top:1px solid var(--line);background:var(--bg);padding:8
 .short .keys.list{max-height:158px}.short .wave{height:36px}.short .far{display:none}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
-/* the saved versions of the song, in a sheet of their own */
-#shelf{min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:none}
+/* the saved versions, new song and reference sheets */
+.hbtn{flex:none;min-height:44px;min-width:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:none;font-size:13px;font-weight:600;white-space:nowrap}
+#ref-btn.on{background:var(--acc);color:var(--acc-ink)}
 dialog{width:100%;max-width:560px;max-height:80dvh;margin:auto auto 0;border:1.5px solid var(--line);border-radius:14px 14px 0 0;background:var(--panel);color:var(--ink);padding:10px 12px calc(12px + env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain}
 dialog:focus-visible{outline:0}
 dialog::backdrop{background:#0008}
 @media (min-width:700px){dialog{margin:auto;border-radius:14px}}
 dialog .top{display:flex;align-items:center}dialog h2{flex:1;margin:0;font-size:16px}
-#vclose{width:44px;height:44px;border:0;background:none}
+.xclose{width:44px;height:44px;border:0;background:none}
 #vsave{display:flex;gap:8px}
 #vname{flex:1;font-size:16px;min-height:48px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px}
 #vsave button,#vlist button{min-height:48px;padding:0 16px;border:1.5px solid var(--line);border-radius:8px;background:var(--panel);font-weight:600}
 #vsave button{background:var(--ink);color:var(--bg)}
-#versions button:disabled{opacity:.45}
-#vsays{margin:8px 0;color:var(--mute);min-height:19px;overflow-wrap:anywhere}
+dialog button:disabled{opacity:.45}
+#vsays,.ssays{margin:8px 0;color:var(--mute);min-height:19px;overflow-wrap:anywhere}
+.sform{display:grid;gap:10px;margin-top:8px}
+.sform input,.sform select{width:100%;font-size:16px;min-height:48px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:0 10px}
+.srow{display:flex;gap:8px;align-items:center}
+.srow label{flex:1;display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.srow button{flex:1}
+.sprimary,.ssec{min-height:48px;padding:0 16px;border:1.5px solid var(--line);border-radius:8px;font-weight:600}
+.sprimary{background:var(--ink);color:var(--bg)}
+.ssec{background:var(--panel);color:var(--ink)}
+#rname{margin:4px 0 0;font-weight:700;overflow-wrap:anywhere}
 #vlist{list-style:none;margin:0;padding:0}
 #vlist li{display:flex;align-items:center;gap:10px;min-height:60px;border-top:1px solid var(--hair);padding:5px 0}
 #vlist div{flex:1;overflow-wrap:anywhere}#vlist b{display:block;font-size:15px}#vlist small{color:var(--mute);font-size:13px}
