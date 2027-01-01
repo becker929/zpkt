@@ -5,8 +5,10 @@ Reuses tools/qa/container/cdp.py against a running `zpkt pages` + Chromium CDP t
 Per scenario directory `<out-dir>/<scenario_id>/`, writes:
   - before.png         (screenshot right before fault injection)
   - after.png          (screenshot after fault injection / probe action)
+  - filmstrip.png      (6-frame 3x2 action contact sheet when --high-freq is enabled)
+  - hf_telemetry.json  (high-frequency 60Hz frame-pacing, causality, trajectories, pixel diffs)
   - metrics.json       (PerformanceObserver longtasks, CLS, click-to-paint, CDP metrics, console errors)
-  - dom_audit.json     (raw DOM snapshot + ux_oracles deterministic evaluation; NO ground truth)
+  - dom_audit.json     (raw DOM snapshot + ux_oracles + HF deterministic evaluation; NO ground truth)
   - ground_truth.json  (ground-truth label, category, severity, expected_description — kept separate)
 """
 
@@ -17,6 +19,7 @@ import contextlib
 import json
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -27,8 +30,17 @@ for _p in (str(USABILITY_DIR), str(CONTAINER_DIR)):
         sys.path.insert(0, _p)
 
 from cdp import BrowserController, CDPClient  # noqa: E402
+from filmstrip import DEFAULT_OFFSETS_MS, capture_filmstrip  # noqa: E402
+from hf_telemetry import (  # noqa: E402
+    evaluate_hf_telemetry,
+    mark_hf_post_inject,
+    mark_hf_probe_start,
+    start_hf_recorder,
+    stop_hf_recorder,
+)
 from jank_scenarios import SCENARIOS, Scenario, filter_scenarios  # noqa: E402
 from ux_oracles import (  # noqa: E402
+    OracleFinding,
     collect_perf_metrics,
     evaluate_dom_audit,
     install_perf_observers,
@@ -53,11 +65,11 @@ STATE_SETUP_JS: dict[str, str] = {
       document.documentElement.setAttribute("data-theme", "light");
       const tabChat = document.getElementById("tab-chat");
       if (tabChat && tabChat.getAttribute("aria-selected") !== "true") tabChat.click();
-      if (!document.querySelector("#list .take")) {
+      if (!document.querySelector("#list .take.qa-synth")) {
         const list = document.getElementById("list");
         if (list) {
           const card = document.createElement("article");
-          card.className = "take";
+          card.className = "take qa-synth";
           card.innerHTML = `
             <div class="what"><div>Tighter kick transient on bars 1-4</div><small>1.2s</small></div>
             <div class="place">
@@ -72,7 +84,7 @@ STATE_SETUP_JS: dict[str, str] = {
             <div class="keep"><p class="in">After is in the song</p><button type="button" class="use">Keep</button></div>
             <div class="why"><input type="text" placeholder="Why this one?"><button type="button">Note</button></div>
           `;
-          list.appendChild(card);
+          list.prepend(card);
           const c = card.querySelector(".wave canvas");
           if (c) {
             const ctx = c.getContext("2d");
@@ -90,11 +102,11 @@ STATE_SETUP_JS: dict[str, str] = {
       document.documentElement.setAttribute("data-theme", "light");
       const tabChat = document.getElementById("tab-chat");
       if (tabChat && tabChat.getAttribute("aria-selected") !== "true") tabChat.click();
-      if (!document.querySelector("#list .take")) {
+      if (!document.querySelector("#list .take.qa-synth")) {
         const list = document.getElementById("list");
         if (list) {
           const card = document.createElement("article");
-          card.className = "take";
+          card.className = "take qa-synth";
           card.innerHTML = `
             <div class="what"><div>Brighter hi-hats on bars 1-4</div><small>0.9s</small></div>
             <div class="place">
@@ -108,7 +120,7 @@ STATE_SETUP_JS: dict[str, str] = {
             </div>
             <div class="keep"><p class="in">After is in the song</p><button type="button" class="use">Keep</button></div>
           `;
-          list.appendChild(card);
+          list.prepend(card);
           const c = card.querySelector(".wave canvas");
           if (c) {
             const ctx = c.getContext("2d");
@@ -120,10 +132,34 @@ STATE_SETUP_JS: dict[str, str] = {
           }
         }
       } else {
-        const p = document.querySelector("#list .take .play");
+        const p = document.querySelector("#list .take.qa-synth .play");
         if (p) p.setAttribute("aria-pressed", "true");
-        const h = document.querySelector("#list .take .head");
-        if (h) h.style.transform = "translateX(96px)";
+        const h = document.querySelector("#list .take.qa-synth .head");
+        if (h) h.style.transform = "translateX(48px)";
+      }
+      const head = document.querySelector("#list .take.qa-synth .head");
+      const playBtn = document.querySelector("#list .take.qa-synth .play");
+      const wave = document.querySelector("#list .take.qa-synth .wave");
+      if (head && wave) {
+        let px = 48;
+        let lastT = performance.now();
+        head.style.transform = "translateX(48px)";
+        let lastTf = head.style.transform;
+        const advance = (now) => {
+          if (!head.isConnected) return;
+          if (head.style.transform !== lastTf || head.style.left !== "" || head.style.display === "none") return;
+          if (playBtn && (playBtn.getAttribute("aria-pressed") !== "true" || playBtn.classList.contains("busy"))) return;
+          if (wave.querySelectorAll(".head").length > 1) return;
+          const dt = Math.min(0.1, Math.max(0, (now - lastT) / 1000));
+          lastT = now;
+          const maxW = Math.max(120, (wave.clientWidth || 320) - 4);
+          px = (px + 60 * dt) % maxW;
+          head.style.transform = `translateX(${px.toFixed(1)}px)`;
+          lastTf = head.style.transform;
+          window.__zpktPlayRaf = requestAnimationFrame(advance);
+        };
+        if (window.__zpktPlayRaf) cancelAnimationFrame(window.__zpktPlayRaf);
+        window.__zpktPlayRaf = requestAnimationFrame(advance);
       }
       return true;
     })()""",
@@ -214,8 +250,10 @@ def capture_single_scenario(
     base_url: str = "http://127.0.0.1:8787/daw/chat",
     viewport: tuple[int, int] = (430, 932),
     settle_ms: int = 180,
+    high_freq: bool = True,
+    filmstrip_offsets_ms: Sequence[int] | None = None,
 ) -> dict[str, Any]:
-    """Execute one scenario against a CDP client and write its 5-file multi-modal packet."""
+    """Execute one scenario against a CDP client and write its multi-modal packet."""
     packet_dir = out_dir / scenario.id
     packet_dir.mkdir(parents=True, exist_ok=True)
     vw, vh = viewport
@@ -262,17 +300,80 @@ def capture_single_scenario(
 
     # Apply fault injection (for jank scenarios) or leave untouched (for good scenarios)
     probe_click_ms: float | None = None
-    if scenario.inject_js:
-        cdp.evaluate(scenario.inject_js)
-        if scenario.probe_action:
-            probe_click_ms = measure_click_to_paint(cdp, scenario.probe_action)
-        # Allow async layout shifts / repaints to settle
-        time.sleep(max(0.05, settle_ms / 1000.0))
-    else:
-        time.sleep(0.08)
+    hf_data: dict[str, Any] = {}
+    hf_findings: list[OracleFinding] = []
+    filmstrip_meta: dict[str, Any] | None = None
 
-    after_png = cdp.screenshot_png()
-    (packet_dir / "after.png").write_bytes(after_png)
+    if high_freq:
+        start_hf_recorder(cdp)
+
+        def _run_action() -> None:
+            nonlocal probe_click_ms
+            if scenario.inject_js:
+                cdp.evaluate(scenario.inject_js)
+                mark_hf_post_inject(cdp)
+                if scenario.probe_action:
+                    mark_hf_probe_start(cdp, scenario.probe_action)
+                    probe_click_ms = measure_click_to_paint(cdp, scenario.probe_action)
+            else:
+                mark_hf_post_inject(cdp)
+
+        offsets: Sequence[int]
+        if filmstrip_offsets_ms is not None:
+            offsets = filmstrip_offsets_ms
+        elif settle_ms <= 20:
+            offsets = (0, 1, 2, 3, 4, 5)
+        else:
+            offsets = DEFAULT_OFFSETS_MS
+
+        fs_res = capture_filmstrip(
+            cdp,
+            packet_dir,
+            frame0_png=before_png,
+            offsets_ms=offsets,
+            action_fn=_run_action,
+        )
+        after_png = fs_res["last_frame_png"]
+        (packet_dir / "after.png").write_bytes(after_png)
+
+        hf_data = stop_hf_recorder(cdp)
+        pixel_diffs = list(fs_res.get("pixel_diffs") or [])
+        hf_findings = evaluate_hf_telemetry(
+            hf_data,
+            scenario.state,
+            scenario.probe_action,
+            pixel_diffs=pixel_diffs,
+        )
+        filmstrip_meta = {
+            "path": "filmstrip.png",
+            "frame_count": fs_res.get("frame_count", 0),
+            "timestamps_ms": fs_res.get("timestamps_ms", []),
+            "max_changed_pixels_pct": fs_res.get("max_changed_pixels_pct", 0.0),
+            "stitch_info": fs_res.get("stitch_info", {}),
+        }
+        # IMPORTANT: hf_telemetry.json contains ONLY factual observations + deterministic HF findings.
+        hf_payload = {
+            "scenario_id": scenario.id,
+            "state": scenario.state,
+            "probe_action": scenario.probe_action,
+            "hf_data": hf_data,
+            "pixel_diffs": pixel_diffs,
+            "filmstrip": filmstrip_meta,
+            "hf_findings": [f.to_dict() for f in hf_findings],
+        }
+        (packet_dir / "hf_telemetry.json").write_text(json.dumps(hf_payload, indent=2) + "\n", encoding="utf-8")
+    else:
+        if scenario.inject_js:
+            cdp.evaluate(scenario.inject_js)
+            if scenario.probe_action:
+                probe_click_ms = measure_click_to_paint(cdp, scenario.probe_action)
+            # Allow async layout shifts / repaints to settle
+            time.sleep(max(0.05, settle_ms / 1000.0))
+        else:
+            time.sleep(0.08)
+
+        after_png = cdp.screenshot_png()
+        (packet_dir / "after.png").write_bytes(after_png)
 
     dom_snapshot = run_dom_audit(cdp)
     perf_metrics = collect_perf_metrics(cdp)
@@ -283,7 +384,14 @@ def capture_single_scenario(
     exceptions = list(getattr(cdp, "exceptions", []) or [])
     console_errors = list(getattr(cdp, "console_errors", []) or [])
 
-    audit_result = evaluate_dom_audit(dom_snapshot, perf_metrics)
+    audit_result = evaluate_dom_audit(
+        dom_snapshot,
+        perf_metrics,
+        extra_findings=hf_findings if high_freq else None,
+    )
+    oracle_audit_dict = audit_result.to_dict()
+    if high_freq:
+        oracle_audit_dict["hf_findings"] = [f.to_dict() for f in hf_findings]
 
     metrics_payload = {
         "scenario_id": scenario.id,
@@ -296,6 +404,7 @@ def capture_single_scenario(
             if k in cdp_perf
         },
         "probe_action": scenario.probe_action,
+        "high_freq": high_freq,
         "console_error_count": len(console_errors),
         "exception_count": len(exceptions),
         "console_errors": console_errors[:10],
@@ -308,7 +417,7 @@ def capture_single_scenario(
         "scenario_id": scenario.id,
         "state": scenario.state,
         "snapshot": dom_snapshot,
-        "oracle_audit": audit_result.to_dict(),
+        "oracle_audit": oracle_audit_dict,
     }
 
     (packet_dir / "metrics.json").write_text(json.dumps(metrics_payload, indent=2) + "\n", encoding="utf-8")
@@ -322,9 +431,11 @@ def capture_single_scenario(
         "id": scenario.id,
         "state": scenario.state,
         "packet_dir": str(packet_dir),
+        "high_freq": high_freq,
         "oracle_jank_detected": audit_result.jank_detected,
         "oracle_score": audit_result.score,
         "oracle_finding_count": len(audit_result.findings),
+        "hf_finding_count": len(hf_findings),
     }
 
 
@@ -341,6 +452,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--scenarios", default="", help="Comma-separated explicit scenario IDs")
     parser.add_argument("--limit", type=int, default=None, help="Max number of scenarios to capture")
     parser.add_argument("--settle-ms", type=int, default=180, help="Post-injection settle delay in ms")
+    parser.add_argument(
+        "--high-freq",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Capture high-frequency time-series telemetry + 6-frame filmstrip.png (default: True)",
+    )
     parser.add_argument("--isolated-contexts", action="store_true", help="Spawn fresh BrowserContext per scenario")
     args = parser.parse_args(argv)
 
@@ -373,6 +490,7 @@ def main(argv: list[str] | None = None) -> int:
                         base_url=args.base_url,
                         viewport=viewport,
                         settle_ms=args.settle_ms,
+                        high_freq=args.high_freq,
                     )
                     results.append(rec)
                     print(
@@ -396,6 +514,7 @@ def main(argv: list[str] | None = None) -> int:
                     base_url=args.base_url,
                     viewport=viewport,
                     settle_ms=args.settle_ms,
+                    high_freq=args.high_freq,
                 )
                 results.append(rec)
                 print(
@@ -410,6 +529,7 @@ def main(argv: list[str] | None = None) -> int:
         "captured_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "base_url": args.base_url,
         "viewport": {"width": viewport[0], "height": viewport[1]},
+        "high_freq": bool(args.high_freq),
         "total_catalog": len(SCENARIOS),
         "captured_count": len(results),
         "elapsed_s": round(time.monotonic() - t0, 2),

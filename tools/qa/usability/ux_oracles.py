@@ -838,6 +838,7 @@ def evaluate_dom_audit(
     snapshot: dict[str, Any],
     metrics: dict[str, Any] | None = None,
     thresholds: OracleThresholds | None = None,
+    extra_findings: list[OracleFinding] | None = None,
 ) -> AuditResult:
     """Run all deterministic usability & jank oracles and return a scored AuditResult."""
     cfg = thresholds or OracleThresholds()
@@ -847,6 +848,13 @@ def evaluate_dom_audit(
     findings.extend(evaluate_element_overlaps(snapshot, cfg))
     findings.extend(evaluate_text_readability(snapshot, cfg))
     findings.extend(evaluate_performance_jank(metrics, cfg))
+    if extra_findings:
+        seen = {(f.oracle, f.selector) for f in findings}
+        for ef in extra_findings:
+            key = (ef.oracle, ef.selector)
+            if key not in seen:
+                findings.append(ef)
+                seen.add(key)
 
     counts_by_oracle: dict[str, int] = {}
     counts_by_severity: dict[str, int] = {"critical": 0, "high": 0, "medium": 0, "low": 0}
