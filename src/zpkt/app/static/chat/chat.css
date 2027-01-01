@@ -119,9 +119,9 @@ footer{flex:none;border-top:1px solid var(--line);background:var(--bg);padding:8
 #in{flex:1;resize:none;border:1.5px solid var(--line);border-radius:12px;background:var(--panel);font-size:16px;line-height:1.3;padding:14px 12px;height:52px;max-height:30vh}
 /* a button for each model: its mark, an arrow and its name. The lime one is where Enter sends */
 #to{display:flex;gap:6px;padding:8px 12px 0}
-.to{flex:1 1 0;min-height:52px;display:flex;flex-wrap:wrap;place-content:center;align-items:center;gap:1px 6px;padding:4px 2px;border:1.5px solid var(--line);border-radius:26px;background:var(--panel)}
+.to{flex:1 1 auto;min-height:52px;display:flex;flex-wrap:wrap;place-content:center;align-items:center;gap:1px 6px;padding:4px 6px;border:1.5px solid var(--line);border-radius:26px;background:var(--panel)}
 .to small{flex:0 0 100%;font-size:12px;font-weight:600;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;padding:0 2px}
-@media (max-width:440px){#to{gap:4px;padding:8px 8px 0}.to small{font-size:10px;letter-spacing:-.02em}}
+@media (max-width:440px){#to{gap:4px;padding:8px 8px 0}.to{padding:4px 5px}.to small{font-size:10px;letter-spacing:-.02em}}
 .to.first{background:var(--acc);color:var(--acc-ink)}
 .to:disabled,.to[aria-disabled=true]{opacity:.45}
 .to.thinks:disabled{opacity:.9;animation:wait .6s infinite alternate}
@@ -198,7 +198,7 @@ dialog button:disabled{opacity:.45}
 #osays{min-height:2.7em}
 .ont{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:0 0 10px;padding:8px 10px;border:1px solid var(--hair);border-radius:10px;background:var(--bg);font-size:12px}
 .ont:empty{display:none}
-@media (max-height:540px){dialog#options .ont{max-height:72px;overflow-y:auto}dialog#options .otog small{min-height:0}#osays{min-height:19px}}
+@media (max-height:540px){dialog{max-height:92dvh}dialog#options .ont{max-height:60px;overflow-y:auto}dialog#options .otog{min-height:44px;padding:6px 10px}dialog#options .otog small{min-height:0}#osays{min-height:19px}}
 .ont dt{font-weight:700;white-space:nowrap}
 .ont dd{margin:0;color:var(--mute);overflow-wrap:anywhere}
 .alist{list-style:none;margin:0;padding:0}

@@ -440,11 +440,26 @@
     const t = S.open; if (t && t.live) { next(t); const [a, b] = t.loop, x = (Player.position() - a) / (b - a); t.parts.head.style.transform = `translateX(${Math.max(0, Math.min(1, x)) * t.parts.wave.clientWidth}px)`; }
     requestAnimationFrame(tick);
   })();
-  addEventListener("resize", () => S.open && wave(S.open));
+  function keepDialogFocusVisible() {
+    const el = document.activeElement;
+    const dlg = el && el.closest && el.closest("dialog[open]");
+    if (!dlg) return;
+    const form = el.closest("form");
+    requestAnimationFrame(() => {
+      if (form) form.scrollIntoView({ block: "end" });
+      else el.scrollIntoView({ block: "nearest" });
+      const sub = form && form.querySelector("button[type=submit]");
+      if (sub) {
+        const sr = sub.getBoundingClientRect();
+        if (sr.bottom > innerHeight - 4) dlg.scrollTop += sr.bottom - innerHeight + 12;
+      }
+    });
+  }
+  addEventListener("resize", () => { if (S.open) wave(S.open); keepDialogFocusVisible(); });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => S.open && wave(S.open));
   if (window.visualViewport) visualViewport.addEventListener("resize", () => {   // the phone's keyboard takes its part of the screen
     const h = visualViewport.height, up = innerHeight - h > 120;
-    $("app").style.height = up ? h + "px" : ""; document.documentElement.classList.toggle("short", up); if (up) scrollTo(0, 0); down();
+    $("app").style.height = up ? h + "px" : ""; document.documentElement.classList.toggle("short", up); if (up) scrollTo(0, 0); down(); keepDialogFocusVisible();
   });
 
   // ---- versions: the song as it was at some moments. Opening one saves what is there first.
@@ -540,7 +555,7 @@
   }
   $("ref-btn").onclick = async () => {
     if (!S.song) return;
-    $("rsays").textContent = ""; $("rpath").value = "";
+    $("rsays").textContent = ""; $("rform").reset();
     $("reference").showModal(); $("reference").focus();
     const got = await loadRef(S.song.name);
     if (!got || !got.attached) $("rsays").textContent = "No reference attached yet. Paste a local WAV path below.";
@@ -555,7 +570,7 @@
     btn.disabled = true; $("rsays").textContent = "Measuring reference…";
     try {
       const got = await ChatApi.setReference(S.song.name, path);
-      showRef(got); $("rpath").value = ""; $("rsays").textContent = "Reference attached.";
+      showRef(got); $("rform").reset(); $("rsays").textContent = "Reference attached.";
     } catch (err) { $("rsays").textContent = err.message; }
     finally { btn.disabled = false; }
   };
@@ -571,8 +586,8 @@
   $("rcompare").onclick = () => {
     $("reference").close();
     $("in").value = "How does this compare to the reference?";
-    $("in").dispatchEvent(new Event("input", { bubbles: true }));
-    $("send").click();
+    box();
+    submit();
   };
 
   // ---- options sheet (/daw/chat/options, /daw/chat/aliases)
@@ -625,16 +640,15 @@
     else { $("asays").textContent = aRes.reason?.message || "Could not load aliases."; $("asays").classList.add("bad"); }
   }
   $("opts-btn").onclick = () => {
-    $("aalias").value = ""; $("atarget").value = "";
+    $("aform").reset();
     $("ascope").value = S.song ? "song" : "global";
     $("options").showModal(); $("options").focus();
     loadOptionsSheet();
   };
   $("oclose").onclick = () => $("options").close();
   $("options").onclick = e => { if (e.target === $("options")) $("options").close(); };
-  const keepAliasFormVisible = () => requestAnimationFrame(() => $("aform").scrollIntoView({ block: "end" }));
-  $("aalias").onfocus = keepAliasFormVisible;
-  $("atarget").onfocus = keepAliasFormVisible;
+  $("aalias").onfocus = keepDialogFocusVisible;
+  $("atarget").onfocus = keepDialogFocusVisible;
   $("opt-smart-slow").onchange = async () => {
     const wanted = $("opt-smart-slow").checked;
     $("opt-smart-slow").disabled = true; $("osays").textContent = "Saving…";
@@ -671,7 +685,7 @@
     btn.disabled = true; $("asays").textContent = "Saving alias…";
     try {
       const got = await ChatApi.addAlias(S.song?.name || "", scope, alias, target);
-      $("aalias").value = ""; $("atarget").value = "";
+      $("aform").reset(); $("ascope").value = scope;
       $("asays").textContent = `Saved ${scope} alias “${alias}” → “${target}”.`;
       showAliases(got);
     } catch (err) { $("asays").textContent = err.message; }
