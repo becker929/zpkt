@@ -785,8 +785,15 @@ def _scroll_container_touch(page: Any, selector: str, *, delta_y: float = 240.0)
         wheel_dy = abs(delta_y)
 
     dispatch_touch_trajectory(page, cx, y_start, cx, y_end, steps=DEFAULT_TRAJECTORY_STEPS, step_ms=14)
-    page.mouse.move(cx, rect["top"] + rect["height"] * 0.5)
-    page.mouse.wheel(0, wheel_dy)
+    try:
+        page.mouse.move(cx, rect["top"] + rect["height"] * 0.5)
+        page.mouse.wheel(0, wheel_dy)
+    except Exception:
+        # Mobile WebKit does not expose mouse.wheel; apply equivalent touch-scroll delta to the container
+        page.evaluate(
+            "([sel, dy]) => { const el = document.querySelector(sel); if (el) el.scrollTop += dy; }",
+            [selector, wheel_dy],
+        )
     page.wait_for_timeout(180)
 
     after_top = float(

@@ -632,6 +632,9 @@
   };
   $("oclose").onclick = () => $("options").close();
   $("options").onclick = e => { if (e.target === $("options")) $("options").close(); };
+  const keepAliasFormVisible = () => requestAnimationFrame(() => $("aform").scrollIntoView({ block: "end" }));
+  $("aalias").onfocus = keepAliasFormVisible;
+  $("atarget").onfocus = keepAliasFormVisible;
   $("opt-smart-slow").onchange = async () => {
     const wanted = $("opt-smart-slow").checked;
     $("opt-smart-slow").disabled = true; $("osays").textContent = "Saving…";
