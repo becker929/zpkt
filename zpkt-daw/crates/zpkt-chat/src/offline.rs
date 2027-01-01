@@ -11,7 +11,7 @@
 //! own, and ends after `IDLE`, or when OpenRouter answers again. One that a person asked by its button stays until `IDLE`.
 
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -23,7 +23,7 @@ use zpkt_words::message::Message;
 use zpkt_words::orders::Edit;
 use zpkt_words::say::Ask;
 use zpkt_words::say_several::{self, Song};
-use zpkt_words::{Project, model, net, rx};
+use zpkt_words::{Project, Row, model, net, rx};
 
 use crate::{Wrong, checks};
 
@@ -139,10 +139,38 @@ fn on_the_path(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&path).map(|folder| folder.join(name)).find(|file| file.is_file())
 }
 
+/// If `daw_chat_offline` is configured as an already-running `llama-server` URL
+/// (`http://127.0.0.1:8081`), return the normalized base URL without spawning a child process.
+pub fn external_url(path: &Path) -> Option<String> {
+    let raw = path.to_str()?.trim();
+    if raw.starts_with("http://") || raw.starts_with("https://") {
+        Some(raw.trim_end_matches('/').to_owned())
+    } else {
+        None
+    }
+}
+
 impl Server {
     /// `runner`: the rig's program of llama.cpp. Its server stands beside it.
     pub fn new(model: PathBuf, runner: String) -> Server {
         Server { model, runner, ran: Mutex::default(), picked: AtomicBool::new(false) }
+    }
+
+    /// Short display label for the local model (works for both file paths and always-on URLs).
+    pub fn label(&self) -> String {
+        if let Some(url) = external_url(&self.model) {
+            let props = net::ask(&format!("{url}/props"), None, Duration::from_secs(1)).ok();
+            if let Some(name) = props
+                .and_then(|body| serde_json::from_slice::<Value>(&body).ok())
+                .and_then(|v| v.get("model_path").and_then(Value::as_str).map(PathBuf::from))
+                .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+                .filter(|s| !s.is_empty())
+            {
+                return name;
+            }
+            return "lfm3".into();
+        }
+        self.model.file_stem().unwrap_or_default().to_string_lossy().into_owned()
     }
 
     fn ran(&self) -> MutexGuard<'_, Option<Ran>> {
@@ -150,11 +178,15 @@ impl Server {
     }
 
     pub fn open(&self) -> bool {
-        self.ran().as_mut().is_some_and(|ran| matches!(ran.it.try_wait(), Ok(None)))
+        external_url(&self.model).is_some()
+            || self.ran().as_mut().is_some_and(|ran| matches!(ran.it.try_wait(), Ok(None)))
     }
 
-    /// Where it answers. It is started first if it has to be.
+    /// Where it answers. For an always-on URL (`http://...`) it returns immediately; otherwise starts `llama-server`.
     fn url(self: &Arc<Server>) -> Result<String, Wrong> {
+        if let Some(url) = external_url(&self.model) {
+            return Ok(url);
+        }
         let mut held = self.ran();
         if let Some(ran) = held.as_mut()
             && matches!(ran.it.try_wait(), Ok(None))
@@ -320,6 +352,139 @@ pub fn touches_unmentioned_track(song: &Song, text: &str, edits: &[Edit]) -> boo
     })
 }
 
+fn extract_explicit_dbs(text: &str) -> Vec<f64> {
+    let mut out = Vec::new();
+    let lower = text.to_lowercase();
+    let bytes = lower.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let start = i;
+        if (bytes[i] == b'+' || bytes[i] == b'-') && i + 1 < bytes.len() && bytes[i + 1].is_ascii_digit() {
+            i += 1;
+        }
+        if i < bytes.len() && bytes[i].is_ascii_digit() {
+            while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
+                i += 1;
+            }
+            let num_str = &lower[start..i];
+            let mut j = i;
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if lower[j..].starts_with("db")
+                && !lower[j + 2..].chars().next().is_some_and(char::is_alphabetic)
+                && let Ok(val) = num_str.parse::<f64>()
+            {
+                out.push(val);
+            }
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Layer 3 strict deterministic semantic post-verifier for always-on LFM3 edits.
+/// Verifies track grounding, clause completeness, sign/magnitude agreement, extreme-move guard,
+/// bar bounds, and mute/unmute no-ops before accepting any local edit.
+pub fn verify_edits(song: &Song, state: &Row, text: &str, edits: &[Edit]) -> Result<(), &'static str> {
+    if edits.is_empty() {
+        return Err("empty edits");
+    }
+    let message = Message::new(song, text);
+    let mentioned: std::collections::HashSet<&str> =
+        message.hits.iter().flat_map(|hit| hit.names.iter().map(String::as_str)).collect();
+
+    // 1. Track grounding: every touched track must be mentioned in the prompt.
+    let mut touched: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for edit in edits {
+        if let Some(track) = edit.get("track").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+            if !mentioned.contains(track) {
+                return Err("touched unmentioned track");
+            }
+            touched.insert(track);
+        }
+    }
+
+    // 2. Clause completeness: every unambiguous mentioned track must appear in the edits.
+    for hit in &message.hits {
+        if hit.names.len() == 1 && !touched.contains(hit.names[0].as_str()) {
+            return Err("dropped mentioned track");
+        }
+    }
+
+    // 3. Direction, explicit dB magnitude, and extreme-move checks for level edits.
+    let bare = checks::without_names(song, text, true);
+    let wants_down = rx!(r"(?i)\b(?:quieter|down|lower|softer|cut|reduce|decrease|drop|less)\b").has(&bare);
+    let wants_up = rx!(r"(?i)\b(?:louder|up|boost|raise|increase|more)\b").has(&bare);
+    let explicit_dbs = extract_explicit_dbs(&bare);
+    let max_explicit_db = explicit_dbs.iter().map(|v| v.abs()).fold(0.0_f64, f64::max);
+
+    let level_edits: Vec<f64> = edits
+        .iter()
+        .filter(|e| e.get("do").and_then(Value::as_str) == Some("level"))
+        .filter_map(|e| e.get("by").and_then(Value::as_f64))
+        .collect();
+
+    for &by in &level_edits {
+        if !by.is_finite() || by.abs() < 1e-6 {
+            return Err("zero level change");
+        }
+        if wants_down && !wants_up && by > 0.0 {
+            return Err("level sign inverted (expected quieter)");
+        }
+        if wants_up && !wants_down && by < 0.0 {
+            return Err("level sign inverted (expected louder)");
+        }
+        if by.abs() > 18.0 && max_explicit_db <= 18.0 {
+            return Err("unrequested extreme level jump");
+        }
+    }
+    if level_edits.len() == 1 && explicit_dbs.len() == 1 {
+        let want = explicit_dbs[0].abs();
+        if (level_edits[0].abs() - want).abs() > 0.51 {
+            return Err("level magnitude disagrees with prompt dB");
+        }
+    }
+
+    // 4. Bar-range bounds check.
+    if song.bars > 0 {
+        for edit in edits {
+            if let Some(bars) = edit.get("bars").and_then(Value::as_array)
+                && bars.len() == 2
+                && let (Some(a), Some(b)) = (bars[0].as_i64(), bars[1].as_i64())
+                && (a < 1 || b < a || b > song.bars)
+            {
+                return Err("edit bar range out of bounds");
+            }
+        }
+    }
+
+    // 5. No-op guard for pure mute/unmute edits against current track state.
+    if let Some(tracks) = state.get("tracks").and_then(Value::as_array) {
+        let all_noop_mutes = edits.iter().all(|edit| {
+            let Some(op) = edit.get("do").and_then(Value::as_str) else { return false };
+            if op != "mute" && op != "unmute" {
+                return false;
+            }
+            if edit.get("bars").is_some() {
+                return false;
+            }
+            let Some(name) = edit.get("track").and_then(Value::as_str) else { return false };
+            tracks
+                .iter()
+                .find(|t| t.get("name").and_then(Value::as_str) == Some(name))
+                .and_then(|t| t.get("on").and_then(Value::as_bool))
+                .is_some_and(|on| (op == "mute" && !on) || (op == "unmute" && on))
+        });
+        if all_noop_mutes {
+            return Err("no-op mute/unmute on already matching state");
+        }
+    }
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -406,5 +571,77 @@ mod tests {
         ] {
             assert!(!needs_creative_or_open(&song, local_ok), "should keep {local_ok:?} local on LFM3");
         }
+    }
+
+    #[test]
+    fn always_on_external_url_detection_and_server_open() {
+        assert_eq!(external_url(Path::new("http://127.0.0.1:8081/")), Some("http://127.0.0.1:8081".into()));
+        assert_eq!(external_url(Path::new("https://localhost:8081")), Some("https://localhost:8081".into()));
+        assert_eq!(external_url(Path::new("/tmp/night-3-more.gguf")), None);
+
+        let srv = Server::new(PathBuf::from("http://127.0.0.1:8081"), String::new());
+        assert!(srv.open(), "external always-on URL must report open immediately");
+    }
+
+    #[test]
+    fn layer3_post_verifier_enforces_grounding_sign_magnitude_completeness_bounds_and_noop() {
+        let state = json!({
+            "bars": 16,
+            "tracks": [
+                {"name": "Kick", "kind": "audio", "on": true, "heard": [[1, 16]], "plays": true},
+                {"name": "Offbeat hat", "kind": "audio", "on": true, "heard": [[1, 16]], "plays": true},
+                {"name": "Bass", "kind": "audio", "on": true, "heard": [[1, 16]], "plays": true},
+                {"name": "Vocals", "kind": "audio", "on": false, "heard": [], "plays": true}
+            ]
+        });
+        let row = state.as_object().unwrap();
+        let song = checks::song_of(row);
+
+        // Valid edits pass
+        let ok_bass = vec![json!({"do": "level", "track": "Bass", "by": -3.0}).as_object().unwrap().clone()];
+        assert_eq!(verify_edits(&song, row, "bass down 3 dB", &ok_bass), Ok(()));
+
+        let ok_multi = vec![
+            json!({"do": "level", "track": "Bass", "by": -3.0}).as_object().unwrap().clone(),
+            json!({"do": "mute", "track": "Offbeat hat"}).as_object().unwrap().clone(),
+        ];
+        assert_eq!(verify_edits(&song, row, "bass down 3 dB and mute Offbeat hat", &ok_multi), Ok(()));
+
+        // 1. Hallucinated unmentioned track rejected
+        let bad_track = vec![json!({"do": "mute", "track": "Kick"}).as_object().unwrap().clone()];
+        assert_eq!(verify_edits(&song, row, "mute Offbeat hat", &bad_track), Err("touched unmentioned track"));
+
+        // 2. Half-completed multi-track edit rejected
+        let half_edit = vec![json!({"do": "level", "track": "Bass", "by": -3.0}).as_object().unwrap().clone()];
+        assert_eq!(
+            verify_edits(&song, row, "bass down 3 dB and mute Offbeat hat", &half_edit),
+            Err("dropped mentioned track")
+        );
+
+        // 3. Inverted sign rejected
+        let wrong_sign = vec![json!({"do": "level", "track": "Bass", "by": 3.0}).as_object().unwrap().clone()];
+        assert_eq!(
+            verify_edits(&song, row, "make Bass 3 dB quieter", &wrong_sign),
+            Err("level sign inverted (expected quieter)")
+        );
+
+        // 4. Magnitude mismatch rejected
+        let wrong_db = vec![json!({"do": "level", "track": "Bass", "by": -8.0}).as_object().unwrap().clone()];
+        assert_eq!(
+            verify_edits(&song, row, "Bass down 3 dB", &wrong_db),
+            Err("level magnitude disagrees with prompt dB")
+        );
+
+        // 5. Extreme unrequested jump rejected
+        let extreme = vec![json!({"do": "level", "track": "Bass", "by": -30.0}).as_object().unwrap().clone()];
+        assert_eq!(verify_edits(&song, row, "lower Bass", &extreme), Err("unrequested extreme level jump"));
+
+        // 6. Out-of-bounds bar range rejected
+        let oob = vec![json!({"do": "mute", "track": "Kick", "bars": [17, 24]}).as_object().unwrap().clone()];
+        assert_eq!(verify_edits(&song, row, "mute Kick in bars 17 to 24", &oob), Err("edit bar range out of bounds"));
+
+        // 7. No-op mute on already-muted Vocals rejected
+        let noop = vec![json!({"do": "mute", "track": "Vocals"}).as_object().unwrap().clone()];
+        assert_eq!(verify_edits(&song, row, "mute Vocals", &noop), Err("no-op mute/unmute on already matching state"));
     }
 }

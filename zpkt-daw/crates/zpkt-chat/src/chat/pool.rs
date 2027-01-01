@@ -718,7 +718,7 @@ impl Chat {
         }
         let (edits, left) = offline::edits(base, &song, &own.message, here)?;
         let edits: Vec<Edit> = edits.iter().map(|edit| words::whole(edit, base)).collect();
-        if offline::touches_unmentioned_track(&song, &own.message, &edits) {
+        if offline::verify_edits(&song, state, &own.message, &edits).is_err() {
             return Err(Wrong::new("I'm not sure that I read this right").into());
         }
         let rules = self.rules(&own.message, state, sees); // it reads this message alone, so zpkt looks after them
@@ -726,7 +726,7 @@ impl Chat {
             return Err(Wrong::never(format!("You said \"{says}\", and this would do that")).into()); // for the person to settle
         }
         tried(base, &edits)?;
-        own.model = here.model.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        own.model = here.label();
         own.host = "this Mac".into();
         let simple = offline::why_not(&song, &own.message).is_empty() && left.is_empty() && rules.is_empty();
         own.left_out = left.into_iter().map(|part| doubt(part, "LFM3 left this open".into())).collect();
