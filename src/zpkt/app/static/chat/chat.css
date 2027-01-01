@@ -128,7 +128,7 @@ footer{flex:none;border-top:1px solid var(--line);background:var(--bg);padding:8
 .to[aria-disabled=true]{border-style:dashed;cursor:default}
 .to:active:not(:disabled,[aria-disabled=true]){transform:translateY(1px)}
 #ask{margin:6px 12px 0;color:var(--mute);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.short #ask{display:none}.short #to{padding-top:6px}.short .to{min-height:44px}.short .to small{display:none}
+.short #ask{display:none}.short footer{padding-bottom:8px}.short #to{padding-top:6px}.short .to{min-height:44px}.short .to small{display:none}
 @media (max-height:480px){#ask{display:none}#to{padding-top:6px}.to{min-height:44px}.to small{display:none}}
 .mk{flex:none;display:inline-grid;place-items:center;width:20px;height:20px;border:1.5px solid currentColor;border-radius:4px;font:700 12px/1 'Helvetica Neue',Helvetica,Arial,sans-serif}
 .mk.deepseek{border-radius:50%}
