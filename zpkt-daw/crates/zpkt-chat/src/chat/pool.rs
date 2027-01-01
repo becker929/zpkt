@@ -706,7 +706,10 @@ impl Chat {
             )
             .into());
         }
-        if self.rig.daw_chat_passes_on && offline::needs_context_or_group(&song, &own.message) {
+        if self.rig.daw_chat_passes_on
+            && (offline::needs_context_or_group(&song, &own.message)
+                || offline::needs_creative_or_open(&song, &own.message))
+        {
             return Err(Wrong::new("I'm not sure that I read this right").into());
         }
         here.pick();

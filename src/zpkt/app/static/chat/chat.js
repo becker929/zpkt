@@ -408,7 +408,7 @@
     if (model && v) { S.to = to; try { localStorage.setItem("zpkt.chat.to", to); } catch { /* the next visit starts with the usual one */ } }
     if (!v) { if (model && S.about?.id && S.about.replies.every(r => r.by !== to || r.state !== "thinking")) tell(to, "", S.about); return; }
     $("in").value = ""; box(); if (matchMedia("(pointer: coarse)").matches) $("in").blur();
-    if (/^undo[.!]?$/i.test(v)) { said(v); undo(); }
+    if (/^(?:undo|revert)(?:\s+(?:the\s+)?(?:last|previous|that|this)(?:\s+(?:change|edit|move|turn|one))?)?[.!]?$/i.test(v) || /^take\s+(?:it|that)\s+back[.!]?$/i.test(v)) { said(v); undo(); }
     else if (/^(?:play|stop|pause)(?: it| this| that)?(?: again)?[.!]?$/i.test(v)) { if ((v[0].toLowerCase() === "p" && v[1].toLowerCase() === "l") !== (Player.playing || Player.wanted)) toggle(); }
     else if (model) tell(to, v);
     else send(v);

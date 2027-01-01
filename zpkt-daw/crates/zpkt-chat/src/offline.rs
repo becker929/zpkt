@@ -276,6 +276,40 @@ pub fn needs_context_or_group(song: &Song, text: &str) -> bool {
     bulk.has(&all_of_song)
 }
 
+/// Pure pre-check for the multi-model cascade (`daw_chat_passes_on`): catches subjective/creative
+/// mix asks, multi-option requests, questions, and take-backs that LFM3 (single-turn, quantitative)
+/// cannot handle, so they escalate to DeepSeek immediately with zero local latency wasted.
+pub fn needs_creative_or_open(song: &Song, text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed.contains('?') {
+        return true;
+    }
+    let bare = checks::without_names(song, trimmed, true);
+    let question_lead = rx!(r"(?i)^(?:what|which|how|why|where|does|is|are|can|could|should|tell me|explain)\b");
+    if question_lead.has(&bare) {
+        return true;
+    }
+    let take_back =
+        rx!(r"(?i)\b(?:undo|revert|scrap that|never ?mind|take (?:it|that) back)\b|\b(?:wait|actually|hold on)\s*,");
+    if take_back.has(&bare) {
+        return true;
+    }
+    let creative_or_options = rx!(
+        r"(?i)\b(?:punch(?:y|ier)|warm(?:er)?|bright(?:er)?|dark(?:er)?|clean(?:er)?|tight(?:er)?|wid(?:e|er)|fat(?:ter)?|thick(?:er)?|crisp(?:er)?|smooth(?:er)?|harsh(?:er)?|heav(?:y|ier)|mudd(?:y|ier)|airier|groovy|groovier|energy|presence|depth|space|vibe|feel|options?|variations?|ideas?|versions?|compare|reference)\b"
+    );
+    if creative_or_options.has(&bare) {
+        return true;
+    }
+    // Qualitative level shifts without a concrete number (e.g. "make bass a bit quieter" vs "bass down 3 dB").
+    let qual_shift = rx!(
+        r"(?i)\b(?:a bit|a little|slightly|a touch|somewhat|some|way)\s+(?:more|less|louder|quieter|softer|higher|lower|up|down)\b"
+    );
+    let has_number = rx!(
+        r"(?i)\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|fifty|half)\b"
+    );
+    qual_shift.has(&bare) && !has_number.has(&bare)
+}
+
 /// Pure post-check: rejects LFM3 edits that touch any track not matched in the prompt (hallucination guard).
 pub fn touches_unmentioned_track(song: &Song, text: &str, edits: &[Edit]) -> bool {
     let message = Message::new(song, text);
@@ -341,5 +375,36 @@ mod tests {
         assert!(!touches_unmentioned_track(&song, "bass down 3 dB", &valid_bass));
         let valid_tempo: Vec<Edit> = vec![json!({"do": "tempo", "to": 130}).as_object().unwrap().clone()];
         assert!(!touches_unmentioned_track(&song, "tempo 130", &valid_tempo));
+    }
+
+    #[test]
+    fn cascade_escalates_creative_options_questions_and_keeps_quantitative_edits_local() {
+        let song = sample_song();
+        for escalate in [
+            "give me 2 punchier mix options",
+            "make the mix warmer and tighter",
+            "clean up the muddy low end",
+            "how does the bass compare to the reference?",
+            "what tracks are muted right now",
+            "undo the last change",
+            "wait, actually lower bass instead",
+            "make bass a bit quieter",
+            "compare against the reference track",
+        ] {
+            assert!(needs_creative_or_open(&song, escalate), "should escalate {escalate:?} past LFM3");
+        }
+        for local_ok in [
+            "bass down 3 dB",
+            "make the bass 3 dB quieter",
+            "turn down the bass by 3 dB",
+            "mute hats",
+            "mute the Offbeat hat in bars 1 to 4",
+            "unmute vocals",
+            "pan Saw chord 25% left",
+            "tempo 126",
+            "boost Kick 2 dB",
+        ] {
+            assert!(!needs_creative_or_open(&song, local_ok), "should keep {local_ok:?} local on LFM3");
+        }
     }
 }
