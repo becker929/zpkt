@@ -27,6 +27,8 @@ jobs:
       audio_browser: ${{ steps.f.outputs.audio_browser }}
       app_browser: ${{ steps.f.outputs.app_browser }}
       rust: ${{ steps.f.outputs.rust }}
+      rust_parity: ${{ steps.f.outputs.rust_parity }}
+      qa_unit: ${{ steps.f.outputs.qa_unit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,19 +40,24 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$EVENT" != pull_request ]; then
-            printf 'core=true\nharness=true\naudio_browser=true\napp_browser=true\nrust=true\n' >> "$GITHUB_OUTPUT"; exit 0
+            printf 'core=true\nharness=true\naudio_browser=true\napp_browser=true\nrust=true\nrust_parity=true\nqa_unit=true\n' >> "$GITHUB_OUTPUT"; exit 0
           fi
           files=$(git diff --name-only "$BASE"...HEAD)
           has() { printf '%s\n' "$files" | grep -qE "$1" && echo true || echo false; }
-          # The core: anything that is not docs, the harness or a prototype (the workflow itself counts).
-          core=$(printf '%s\n' "$files" | grep -vE '^(docs/|contrib/docs/|contrib/harness/|prototypes/)|\.md$' | grep -q . && echo true || echo false)
+          # Legacy Python pytest shards skip PRs that only touch Rust DAW, /daw/chat static UI, tools/qa, Makefile, or docs.
+          core=$(printf '%s\n' "$files" | grep -vE '^(docs/|contrib/docs/|contrib/harness/|prototypes/|zpkt-daw/|tools/qa/|src/zpkt/app/static/chat/|Makefile$)|\.md$' | grep -q . && echo true || echo false)
           echo "core=$core" >> "$GITHUB_OUTPUT"
           echo "harness=$(has '^(contrib/harness/|\.github/)')" >> "$GITHUB_OUTPUT"
-          # The pages run on the whole package, and the app loads the MiniLab link from contrib/mixdesk.
-          echo "app_browser=$(has '^(src/|contrib/mixdesk/|tests/app/|tests/conftest\.py|pyproject\.toml|uv\.lock|\.github/)')" >> "$GITHUB_OUTPUT"
+          # Legacy Playwright browser pytest shards run only when legacy Python app/browser files change.
+          app_browser=$(printf '%s\n' "$files" | grep -vE '^src/zpkt/app/static/chat/' | grep -qE '^(src/|contrib/mixdesk/|tests/app/|tests/conftest\.py|pyproject\.toml|uv\.lock|\.github/)' && echo true || echo false)
+          echo "app_browser=$app_browser" >> "$GITHUB_OUTPUT"
           echo "audio_browser=$(has '^(prototypes/audio-browser/|\.github/)')" >> "$GITHUB_OUTPUT"
-          # The door in Rust, and what it talks to.
-          echo "rust=$(has '^(zpkt-daw/|src/zpkt/daw/|src/zpkt/(cli|program|start)\.py|src/zpkt/ableton_live/config\.py|tests/(daw|app)/|scripts/daw_monkey\.py|\.github/)')" >> "$GITHUB_OUTPUT"
+          # Active Rust DAW + embedded /daw/chat static UI (zero pytest).
+          echo "rust=$(has '^(zpkt-daw/|src/zpkt/app/static/chat/|src/zpkt/daw/|src/zpkt/(cli|program|start)\.py|src/zpkt/ableton_live/config\.py|tests/(daw|app)/|scripts/daw_monkey\.py|\.github/)')" >> "$GITHUB_OUTPUT"
+          # Legacy Python-vs-Rust parity pytest jobs run only when legacy Python DAW or parity tests change.
+          echo "rust_parity=$(has '^(src/zpkt/daw/|src/zpkt/(cli|program|start)\.py|src/zpkt/ableton_live/config\.py|tests/(daw|app)/|scripts/daw_monkey\.py|\.github/)')" >> "$GITHUB_OUTPUT"
+          # Zero-pytest stdlib unit tests for tools/qa/.
+          echo "qa_unit=$(has '^(tools/qa/|\.github/workflows/ci\.yml)')" >> "$GITHUB_OUTPUT"
           printf '%s\n' "$files" | sed 's/^/  /'; cat "$GITHUB_OUTPUT"
 
   test:
@@ -126,11 +133,24 @@ jobs:
         working-directory: zpkt-daw
         run: cargo test --locked --workspace
 
+  qa-unit:
+    # Zero-pytest stdlib unit tests for the containerized Xvfb chaos QA harness.
+    needs: changes
+    if: needs.changes.outputs.qa_unit == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: QA harness unit tests (stdlib unittest)
+        run: python3 -m unittest discover -s tools/qa -p 'test_*.py' -v
+
   rust-against-python:
     # Each part in Rust does what Python does, on the same songs, sentences, commands and taps.
     name: rust-against-python (${{ matrix.part }})
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: needs.changes.outputs.rust_parity == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -218,7 +238,7 @@ jobs:
   all-green:
     # The one check a branch rule needs to ask for. It always runs, and passes when every job above passed or had
     # nothing to do for the files of this change (the `changes` job says which).
-    needs: [changes, test, app-browser, rust, rust-against-python, lint-and-types, contrib, audio-browser]
+    needs: [changes, test, app-browser, rust, qa-unit, rust-against-python, lint-and-types, contrib, audio-browser]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -233,7 +253,9 @@ jobs:
                 "changes": true, "lint-and-types": true,
                 "test": ($asked.core == "true"),
                 "app-browser": ($asked.app_browser == "true"),
-                "rust": ($asked.rust == "true"), "rust-against-python": ($asked.rust == "true"),
+                "rust": ($asked.rust == "true"),
+                "qa-unit": ($asked.qa_unit == "true"),
+                "rust-against-python": ($asked.rust_parity == "true"),
                 "contrib": ($asked.core == "true" or $asked.harness == "true"),
                 "audio-browser": ($asked.audio_browser == "true")
               } as $due
