@@ -378,6 +378,7 @@ class Harness:
                 clipOpen: !!(clipDlg && !clipDlg.hidden),
                 versionsOpen: !!(verDlg && verDlg.open),
                 tlClipCount: document.querySelectorAll("#tlrows .clip").length,
+                earlierVisible: !!document.getElementById("earlier"),
                 liveNodes: document.querySelectorAll("*").length,
                 player,
               };
@@ -1021,6 +1022,8 @@ class Harness:
                 self.save_and_maybe_put_back(f"c-{step_i}", do_put_back=(self.rng.random() < 0.5))
             if self.rng.random() < 0.2:
                 self.try_race_second_model()
+            if self.dom_state().get("earlierVisible"):
+                self.click("#earlier", "show_earlier_turns")
 
             self.think(0.25, 0.9)
             self.check_oracles(check_divergence=True, check_memory=(step_i % 5 == 0))
