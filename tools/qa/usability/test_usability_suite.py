@@ -613,6 +613,53 @@ class TestCaptureScenarios(unittest.TestCase):
             self.assertEqual(gt["category"], "tiny_tap_target")
             self.assertEqual(rec["id"], sc.id)
 
+    def test_v3_oracles_canvas_coherence_occlusion_and_select_truncation(self) -> None:
+        snap = _make_clean_snapshot()
+        snap["canvases"] = [
+            {
+                "selector": "canvas#wave1",
+                "rect": {"x": 10, "y": 100, "width": 320, "height": 68, "right": 330, "bottom": 168},
+                "pixel_width": 320,
+                "pixel_height": 68,
+                "non_empty_samples": 0,
+                "unique_colors": 0,
+            }
+        ]
+        snap["hidden_canvases"] = [
+            {"selector": "canvas#w2", "container": "div.wave", "invisible": True, "zero_size": False}
+        ]
+        snap["select_truncations"] = [
+            {"selector": "select#song", "text": "song_HW003_drums", "text_width": 120.0, "available_width": 20.0}
+        ]
+        snap["occlusions"] = [
+            {
+                "target": "button.sprimary",
+                "modal": "dialog#reference",
+                "occluder": "div#vk-cover",
+                "occluder_position": "fixed",
+                "occluder_z": "2147483647",
+            }
+        ]
+        snap["coherence"] = {
+            "body_bg": "rgba(18, 18, 18, 1)",
+            "header_bg": "rgba(255, 255, 255, 1)",
+            "footer_bg": "rgba(18, 18, 18, 1)",
+            "dark_theme": True,
+            "tab_pane_mismatch": True,
+            "active_tab": "song",
+            "pane_whole_visible": False,
+            "pane_chat_visible": True,
+            "ref_badge_mismatch": True,
+            "double_active_keys": [{"selector": "div.keys", "pressed_count": 2, "labels": ["Before", "After"]}],
+        }
+        res = ux_oracles.evaluate_dom_audit(snap)
+        oracles = {f.oracle for f in res.findings}
+        self.assertIn("blank_canvas", oracles)
+        self.assertIn("text_truncation", oracles)
+        self.assertIn("modal_collision", oracles)
+        self.assertIn("stale_state", oracles)
+        self.assertFalse(res.passed)
+
 
 if __name__ == "__main__":
     unittest.main()
