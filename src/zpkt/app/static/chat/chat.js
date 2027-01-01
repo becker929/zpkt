@@ -305,7 +305,7 @@
     t.box.replaceChildren(...rows.map(r => {
       const more = button(r.all ? "Less" : "More", () => { (t.whole_of ||= new Set())[r.all ? "delete" : "add"](r.n); answers(t); }, { className: "rest", hidden: !r.all, ariaExpanded: r.all });
       const texts = r.texts.map((w, n) => make("p", { textContent: w, className: r.all ? "" : "clip", hidden: !r.all && n >= FEW }));
-      const el = make("section", { className: "ans" + (r.going ? " thinks" : "") + (r.bad ? " bad" : ""), ariaLabel: `${nameOf(r.by)} says` },
+      const el = make("section", { className: "ans" + (r.going ? " thinks" : "") + (r.bad ? " bad" : ""), ...(r.bad ? { role: "alert" } : {}), ariaLabel: `${nameOf(r.by)} says` },
         make("div", { className: "who" }, letter(r.by), make("b", { textContent: nameOf(r.by) }), make("span", { textContent: r.state }), make("small", { textContent: r.took }),
           r.going && t.id && r.by !== "zpkt" ? button("Stop", () => ChatApi.stop(S.song.name, t.id, r.by).catch(e => say(e.message, true)), { ariaLabel: `Stop ${nameOf(r.by)}` }) : null), ...texts, more);
       el.dataset.by = r.by;
@@ -450,17 +450,30 @@
       else el.scrollIntoView({ block: "nearest" });
       const sub = form && form.querySelector("button[type=submit]");
       if (sub) {
+        const vh = window.visualViewport ? visualViewport.height : innerHeight;
         const sr = sub.getBoundingClientRect();
-        if (sr.bottom > innerHeight - 4) dlg.scrollTop += sr.bottom - innerHeight + 12;
+        if (sr.bottom > vh - 4) dlg.scrollTop += sr.bottom - vh + 12;
       }
     });
   }
   addEventListener("resize", () => { if (S.open) wave(S.open); keepDialogFocusVisible(); });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => S.open && wave(S.open));
-  if (window.visualViewport) visualViewport.addEventListener("resize", () => {   // the phone's keyboard takes its part of the screen
-    const h = visualViewport.height, up = innerHeight - h > 120;
-    $("app").style.height = up ? h + "px" : ""; document.documentElement.classList.toggle("short", up); if (up) scrollTo(0, 0); down(); keepDialogFocusVisible();
-  });
+  if (window.visualViewport) {
+    const syncViewport = () => {   // pin #app to the visual viewport so iOS Safari's keyboard pan never leaves a void
+      const vv = visualViewport, h = vv.height, top = Math.max(0, vv.offsetTop), up = innerHeight - h > 120;
+      const app = $("app");
+      app.style.position = up ? "fixed" : "";
+      app.style.left = up ? "0" : "";
+      app.style.right = up ? "0" : "";
+      app.style.top = up ? `${top}px` : "";
+      app.style.height = up ? `${h}px` : "";
+      document.documentElement.classList.toggle("short", up);
+      if (up) down();
+      keepDialogFocusVisible();
+    };
+    visualViewport.addEventListener("resize", syncViewport);
+    visualViewport.addEventListener("scroll", syncViewport);
+  }
 
   // ---- versions: the song as it was at some moments. Opening one saves what is there first.
   const called = v => v.name || `Version ${v.n}`;
