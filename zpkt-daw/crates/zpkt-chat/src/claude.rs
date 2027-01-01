@@ -23,11 +23,14 @@ use crate::words::Said;
 
 /// After this long it is ended. A quick answer takes a few seconds.
 const MOST: Duration = Duration::from_secs(90);
+/// Timeout for the Smart & Slow (high effort) tier.
+pub const SMART_MOST: Duration = Duration::from_secs(180);
 const KEYCHAIN: &str = "zpkt-claude-oauth";
 const SIGNED_OUT: &str = "Claude is signed out on this Mac. Open Terminal there, run `claude` and type /login. The other \
                           models still answer";
 
 pub static CLAUDE: Mind = Mind::here("Claude");
+pub static SMART_SLOW: Mind = Mind::here("Smart & Slow");
 
 /// Where Claude Code is, as zpkt's Ask page finds it.
 fn program() -> PathBuf {
@@ -69,9 +72,9 @@ pub fn told(song: &str, turns: &[Said]) -> String {
     out + "\nTHE MESSAGE:\n" + now + "\n"
 }
 
-fn command(model: &str, rules: &str, token: Option<&str>) -> Command {
+fn command(model: &str, effort: &str, rules: &str, token: Option<&str>) -> Command {
     let mut command = Command::new(program());
-    command.args(["-p", "--output-format", "json", "--model", model, "--effort", "low", "--system-prompt", rules]);
+    command.args(["-p", "--output-format", "json", "--model", model, "--effort", effort, "--system-prompt", rules]);
     command.args(["--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands"]);
     command.args(["--no-session-persistence", "--permission-mode", "dontAsk"]);
     // what a Claude Code above this process would hand down, and a key that would be billed in place of the plan
@@ -97,19 +100,41 @@ impl Drop for Runs {
     }
 }
 
-/// One answer. `halt`: the person doesn't want it any more.
-pub fn ask(model: &str, rules: &str, song: &str, turns: &[Said], halt: &AtomicBool) -> Result<Answer, Failed> {
+/// One answer with explicit effort and timeout. `halt`: the person doesn't want it any more.
+pub fn ask_with_effort(
+    model: &str,
+    effort: &str,
+    timeout: Duration,
+    rules: &str,
+    song: &str,
+    turns: &[Said],
+    halt: &AtomicBool,
+) -> Result<Answer, Failed> {
     let said = told(song, turns);
     let token = token();
-    let got = once(command(model, rules, token.as_deref()), said.clone(), halt);
+    let mind = if effort == "high" { SMART_SLOW.name } else { CLAUDE.name };
+    let got = once(command(model, effort, rules, token.as_deref()), said.clone(), timeout, mind, halt);
     match got {
         // the token that is kept has ended, and Claude Code may have a sign-in of its own that is newer
-        Err(why) if token.is_some() && why.why == SIGNED_OUT => once(command(model, rules, None), said, halt),
+        Err(why) if token.is_some() && why.why == SIGNED_OUT => {
+            once(command(model, effort, rules, None), said, timeout, mind, halt)
+        }
         got => got,
     }
 }
 
-fn once(mut command: Command, said: String, halt: &AtomicBool) -> Result<Answer, Failed> {
+/// One answer (low effort, 90 s timeout). `halt`: the person doesn't want it any more.
+pub fn ask(model: &str, rules: &str, song: &str, turns: &[Said], halt: &AtomicBool) -> Result<Answer, Failed> {
+    ask_with_effort(model, "low", MOST, rules, song, turns, halt)
+}
+
+fn once(
+    mut command: Command,
+    said: String,
+    timeout: Duration,
+    mind: &'static str,
+    halt: &AtomicBool,
+) -> Result<Answer, Failed> {
     let empty = std::env::temp_dir().join("zpkt-chat-claude");
     let no = |why: std::io::Error| Failed::new(format!("Claude Code does not start: {why}"));
     std::fs::create_dir_all(&empty).map_err(no)?;
@@ -128,16 +153,16 @@ fn once(mut command: Command, said: String, halt: &AtomicBool) -> Result<Answer,
         if halt.load(Ordering::Relaxed) {
             return Err(Failed::new(crate::STOPPED));
         }
-        if began.elapsed() > MOST {
-            return Err(Failed::new(format!("it was not done after {} s", MOST.as_secs())));
+        if began.elapsed() > timeout {
+            return Err(Failed::new(format!("it was not done after {} s", timeout.as_secs())));
         }
         std::thread::sleep(Duration::from_millis(10));
     }
     let _ = gives.join();
-    read(&hears.join().unwrap_or_default())
+    read_as(&hears.join().unwrap_or_default(), mind)
 }
 
-fn read(heard: &[u8]) -> Result<Answer, Failed> {
+fn read_as(heard: &[u8], mind: &'static str) -> Result<Answer, Failed> {
     let text = String::from_utf8_lossy(heard);
     let row = text.lines().rev().find_map(|line| serde_json::from_str::<Value>(line).ok().filter(Value::is_object));
     let said = row.as_ref().map(|row| py::text_of(&row["result"])).unwrap_or_default();
@@ -157,7 +182,12 @@ fn read(heard: &[u8]) -> Result<Answer, Failed> {
     {
         return Err(Failed::new("its answer is not whole"));
     }
-    Ok(Answer { text: said, mind: CLAUDE.name, host: "Claude Code on this Mac", dollars: 0.0, tried: vec![] })
+    Ok(Answer { text: said, mind, host: "Claude Code on this Mac", dollars: 0.0, tried: vec![] })
+}
+
+#[cfg(test)]
+fn read(heard: &[u8]) -> Result<Answer, Failed> {
+    read_as(heard, CLAUDE.name)
 }
 
 #[cfg(test)]

@@ -23,6 +23,7 @@ pub mod home;
 pub mod kinds;
 pub mod knobs;
 pub mod offline;
+pub mod ontology;
 pub mod openrouter;
 pub mod order;
 pub mod page;

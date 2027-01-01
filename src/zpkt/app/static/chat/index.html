@@ -10,7 +10,7 @@
 </head>
 <body>
 <div id="app">
-  <header><div class="mid"><a id="home" href="/" aria-label="Homepage"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></a><select id="song" aria-label="Switch song"></select><svg id="down" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg><span id="about"></span><button type="button" id="new-btn" class="hbtn" aria-label="New song">+ New</button><button type="button" id="ref-btn" class="hbtn" aria-label="Reference track">Ref</button><button type="button" id="shelf" class="hbtn">Versions</button></div></header>
+  <header><div class="mid"><a id="home" href="/" aria-label="Homepage"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></a><select id="song" aria-label="Switch song"></select><svg id="down" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg><span id="about"></span><button type="button" id="new-btn" class="hbtn" aria-label="New song">+ New</button><button type="button" id="ref-btn" class="hbtn" aria-label="Reference track">Ref</button><button type="button" id="shelf" class="hbtn">Versions</button><button type="button" id="opts-btn" class="hbtn" aria-label="Options">⚙</button></div></header>
   <nav id="tabs" role="tablist" aria-label="What is shown"><div class="mid">
     <button type="button" role="tab" id="tab-chat" aria-controls="chat" aria-selected="true">Chat</button>
     <button type="button" role="tab" id="tab-whole" aria-controls="whole" aria-selected="false">Song</button>
@@ -78,6 +78,36 @@
     <input id="rpath" type="text" placeholder="/path/to/reference.wav" aria-label="Reference WAV path" maxlength="400" autocomplete="off" required>
     <button type="submit" class="sprimary">Attach reference</button>
   </form>
+</dialog>
+<dialog id="options" aria-labelledby="otitle">
+  <div class="top"><h2 id="otitle">Options</h2><button type="button" id="oclose" class="xclose" aria-label="Close">✕</button></div>
+  <section class="ogroup" aria-label="Intelligence cascade">
+    <h3 class="osec">Intelligence cascade</h3>
+    <label class="otog" for="opt-smart-slow">
+      <input type="checkbox" id="opt-smart-slow">
+      <span><b>Cascade all the way to Smart &amp; Slow</b><small id="opt-chain">LFM3 → DeepSeek → Claude</small></span>
+    </label>
+    <p id="osays" class="ssays" role="status"></p>
+  </section>
+  <section class="ogroup" aria-label="Ontology and aliases">
+    <h3 class="osec">Ontology &amp; aliases</h3>
+    <dl id="ont-list" class="ont"></dl>
+    <form id="aform" class="sform">
+      <div class="srow">
+        <input id="aalias" type="text" placeholder="Alias (e.g. tsss)" aria-label="Alias" maxlength="80" autocomplete="off" required>
+        <input id="atarget" type="text" placeholder="Means (e.g. Hat Offbeat)" aria-label="Means" maxlength="160" autocomplete="off" required>
+      </div>
+      <div class="srow">
+        <select id="ascope" aria-label="Alias scope">
+          <option value="song">This song</option>
+          <option value="global">Global</option>
+        </select>
+        <button type="submit" class="sprimary">Add alias</button>
+      </div>
+    </form>
+    <p id="asays" class="ssays" role="status"></p>
+    <ul id="alist" class="alist"></ul>
+  </section>
 </dialog>
 <script src="/daw/chat/player.js"></script>
 <script src="/daw/chat/chat-api.js"></script>

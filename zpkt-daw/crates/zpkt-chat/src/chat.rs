@@ -66,7 +66,7 @@ use crate::sound::{Sound, cut};
 use crate::words::{self, Meaning, Said, in_plain, rows, track_of, tried};
 use crate::{Wrong, beats, called, checks, claude, ears, heard, hears, order, play, solo, standing, time, tracks};
 
-pub use pool::{EVERY, Place, Who, old_of};
+pub use pool::{ChatOptions, EVERY, Place, Who, load_options, old_of, save_options};
 
 /// Earlier messages that go along.
 const BEFORE: usize = 8;
@@ -1055,6 +1055,19 @@ impl Chat {
     ) -> Result<(), Stop> {
         let sees = Sees::default();
         let state = self.state(&self.load()?, &sees);
+        if let Some(cmd) = crate::ontology::parse_command(&turn.message) {
+            turn.said = crate::ontology::run_command(&self.rig, &self.dir, cmd)?;
+            turn.took("answer", began);
+            return Ok(());
+        }
+        let aliases = crate::ontology::load_effective(&self.rig, &self.dir);
+        let expanded = crate::ontology::expand_aliases(&turn.message, &aliases);
+        if expanded != turn.message {
+            let prev = std::mem::replace(&mut turn.message, expanded);
+            if turn.typed.is_empty() {
+                turn.typed = prev;
+            }
+        }
         self.in_names(turn, &state)?;
         if let Some(what) = heard::wanted(&turn.message, &self.book.conversation()) {
             return Ok(self.who(turn, what, &state, began)?);
@@ -1216,7 +1229,10 @@ impl Chat {
         let alone = locked(&self.listens).alone.clone();
         let words = order::in_names(&tracks::now_called(&turn.message, song), &listed, &alone, &names)?;
         if words != turn.message {
-            turn.typed = std::mem::replace(&mut turn.message, words);
+            let prev = std::mem::replace(&mut turn.message, words);
+            if turn.typed.is_empty() {
+                turn.typed = prev;
+            }
         }
         Ok(())
     }
@@ -1675,6 +1691,11 @@ impl Chat {
         let rules = words::rules(turn.named);
         let answers = if minds[0].name == claude::CLAUDE.name {
             each.iter().map(|turns| claude::ask(&self.rig.daw_chat_claude, rules, song, turns, halt)).collect()
+        } else if minds[0].name == claude::SMART_SLOW.name {
+            let model = if self.rig.daw_chat_smart.is_empty() { "opus" } else { &self.rig.daw_chat_smart };
+            each.iter()
+                .map(|turns| claude::ask_with_effort(model, "high", claude::SMART_MOST, rules, song, turns, halt))
+                .collect()
         } else {
             let _aside = self.spent.set_aside(each.len(), self.rig.daw_chat_dollars)?;
             self.door()?.ask_all(minds, rules, song, each)
@@ -1918,7 +1939,7 @@ impl Chat {
     fn ways(self: &Arc<Chat>, turn: &mut Turn, asking: &Asking, ways: &[String]) -> Result<Vec<Row>, Stop> {
         let Asking { project, state, needs, minds, began, sees } = *asking;
         let (song, each) = self.question(&turn.message, project, state, needs, sees);
-        let texts = if minds[0].name == claude::CLAUDE.name {
+        let texts = if minds[0].name == claude::CLAUDE.name || minds[0].name == claude::SMART_SLOW.name {
             // one run of it thinks of all of them
             let texts = self.ask(turn, minds, &song, &[all_ways(&each, ways)])?;
             texts.iter().flat_map(|text| words::versions_in(text)).take(MOST_NAMED).collect()

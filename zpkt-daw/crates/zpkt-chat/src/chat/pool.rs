@@ -32,7 +32,38 @@ use super::state::{
     pending_about_index, settle_abandoned_turns, settle_interrupted_turn, stop_chain,
 };
 use super::*;
-use crate::claude::CLAUDE;
+use crate::claude::{CLAUDE, SMART_SLOW};
+
+const OPTIONS_FILE: &str = "chat-options.json";
+
+/// Live persisted `/daw/chat` options stored in `<data_dir>/daw/chat-options.json`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ChatOptions {
+    pub cascade_smart_slow: bool,
+}
+
+/// Loads `/daw/chat` options from `<data_dir>/daw/chat-options.json`, defaulting to `false`.
+pub fn load_options(rig: &Rig) -> ChatOptions {
+    let path = rig.home().join(OPTIONS_FILE);
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return ChatOptions::default();
+    };
+    let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+        return ChatOptions::default();
+    };
+    ChatOptions { cascade_smart_slow: val.get("cascade_smart_slow").and_then(Value::as_bool).unwrap_or(false) }
+}
+
+/// Persists `/daw/chat` options atomically to `<data_dir>/daw/chat-options.json`.
+pub fn save_options(rig: &Rig, opts: ChatOptions) -> Result<(), Wrong> {
+    files::folder(&rig.home())?;
+    let path = rig.home().join(OPTIONS_FILE);
+    let body = serde_json::to_string_pretty(&json!({"cascade_smart_slow": opts.cascade_smart_slow}))
+        .map_err(|why| Wrong::new(why.to_string()))?
+        + "\n";
+    files::put(&path, &body)?;
+    Ok(())
+}
 
 /// Whom the person can send a message to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,11 +71,12 @@ pub enum Who {
     Lfm3,
     DeepSeek,
     Claude,
+    SmartSlow,
     Gemini,
 }
 
 /// In the order of the page's keys, which is that of how soon they answer.
-pub const EVERY: [Who; 4] = [Who::Lfm3, Who::DeepSeek, Who::Claude, Who::Gemini];
+pub const EVERY: [Who; 5] = [Who::Lfm3, Who::DeepSeek, Who::Claude, Who::SmartSlow, Who::Gemini];
 
 impl Who {
     pub fn key(self) -> &'static str {
@@ -52,6 +84,7 @@ impl Who {
             Who::Lfm3 => "lfm3",
             Who::DeepSeek => "deepseek",
             Who::Claude => "claude",
+            Who::SmartSlow => "smart",
             Who::Gemini => "gemini",
         }
     }
@@ -61,6 +94,7 @@ impl Who {
             Who::Lfm3 => "LFM3",
             Who::DeepSeek => "DeepSeek",
             Who::Claude => "Claude",
+            Who::SmartSlow => "Smart & Slow",
             Who::Gemini => "Gemini",
         }
     }
@@ -74,6 +108,9 @@ impl Who {
         match self {
             Who::Lfm3 if rig.daw_chat_offline.is_none() => "daw_chat_offline in rig.toml names no model yet",
             Who::Claude if rig.daw_chat_claude.is_empty() => "daw_chat_claude in rig.toml names no model yet",
+            Who::SmartSlow if rig.daw_chat_smart.is_empty() && rig.daw_chat_claude.is_empty() => {
+                "daw_chat_smart or daw_chat_claude in rig.toml names no model yet"
+            }
             Who::Gemini => "It has no part in the chat yet",
             _ => "",
         }
@@ -385,7 +422,8 @@ impl Chat {
         let goes = self.goes_on(place);
         let turn = live.turns.get_mut(&place.id)?;
         let pool = turn.pool.as_mut()?;
-        let who = next_pass_on(place.who, self.rig.daw_chat_passes_on, goes, &pool.replies, |w| {
+        let cascade_smart_slow = load_options(&self.rig).cascade_smart_slow;
+        let who = next_pass_on(place.who, self.rig.daw_chat_passes_on, goes, cascade_smart_slow, &pool.replies, |w| {
             w.why_not(&self.rig).is_empty()
         })?;
         let why = why.trim_end_matches(". Say it in other words"); // that is for the last one
@@ -441,13 +479,23 @@ impl Chat {
         let state = self.state(&base, &sees);
         if place.at == 0 {
             // what needs no model is answered once
-            self.in_names(&mut own, &state)?;
-            if let Some((edit, then)) = solo::in_two(&own.message, &state) {
-                let whole = std::mem::replace(&mut own.message, edit);
-                if own.typed.is_empty() {
-                    own.typed = whole;
+            if crate::ontology::parse_command(&own.message).is_none() {
+                let aliases = crate::ontology::load_effective(&self.rig, &self.dir);
+                let expanded = crate::ontology::expand_aliases(&own.message, &aliases);
+                if expanded != own.message {
+                    let prev = std::mem::replace(&mut own.message, expanded);
+                    if own.typed.is_empty() {
+                        own.typed = prev;
+                    }
                 }
-                own.more.insert("then".into(), then.into()); // the page sends it once the edit is there
+                self.in_names(&mut own, &state)?;
+                if let Some((edit, then)) = solo::in_two(&own.message, &state) {
+                    let whole = std::mem::replace(&mut own.message, edit);
+                    if own.typed.is_empty() {
+                        own.typed = whole;
+                    }
+                    own.more.insert("then".into(), then.into()); // the page sends it once the edit is there
+                }
             }
             let words = (own.message.clone(), own.typed.clone());
             self.change(place.id, |turn| (turn.message, turn.typed) = words);
@@ -573,7 +621,10 @@ impl Chat {
         began: Instant,
     ) -> Result<Option<Vec<Edit>>, Wrong> {
         let tells = |what: &str, turn: &Turn| tell(what, &self.publish(turn));
-        if let Some(what) = heard::wanted(&own.message, &self.book.conversation_before(own.id)) {
+        if let Some(cmd) = crate::ontology::parse_command(&own.message) {
+            own.said = crate::ontology::run_command(&self.rig, &self.dir, cmd)?;
+            own.took("answer", began);
+        } else if let Some(what) = heard::wanted(&own.message, &self.book.conversation_before(own.id)) {
             self.who(own, what, state, began)?;
         } else if let Some(place) = play::wanted(&own.message, state, &self.hears(own.id)) {
             self.play(own, place, began)?;
@@ -746,6 +797,7 @@ impl Chat {
         let needs = self.needed(&own.message, state, sees);
         let minds = match place.who {
             Who::Claude => vec![&CLAUDE],
+            Who::SmartSlow => vec![&SMART_SLOW],
             _ if place.careful => vec![&CAREFUL],
             _ => needs.minds(vec![&QUICK, &CAREFUL]),
         };
@@ -1011,7 +1063,7 @@ impl Chat {
             own.before.clear();
             own.said = format!("These play {}, where you hear all of them.", named(own.bars));
         }
-        let long = matches!(place.who, Who::DeepSeek | Who::Claude) && new.len() > 1;
+        let long = matches!(place.who, Who::DeepSeek | Who::Claude | Who::SmartSlow) && new.len() > 1;
         let most = if long && !self.needed(&own.message, state, sees).ways(&own.message, state).is_empty() {
             ROUND
         } else {

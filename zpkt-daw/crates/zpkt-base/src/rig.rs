@@ -10,7 +10,7 @@ const DEFAULT_ASK_DIR: &str = "~/Music/zpkt/ask";
 const OLD_ASK_DIR: &str = "~/_agent_scratch/zpkt-app/ask";
 
 /// Every key that the file may hold, with its default. The ones that nothing here reads only say that they are known.
-const DEFAULTS: [(&str, &str); 30] = [
+const DEFAULTS: [(&str, &str); 31] = [
     ("live_app", "Ableton Live 12 Suite"),
     ("live_port", "16619"),
     ("sets_dir", "~/Music/zpkt/sets"),
@@ -40,6 +40,7 @@ const DEFAULTS: [(&str, &str); 30] = [
     ("daw_chat_tells", ""),
     ("daw_chat_rust", "false"),
     ("daw_chat_claude", ""),
+    ("daw_chat_smart", ""),
     ("daw_chat_passes_on", "true"),
 ];
 
@@ -75,6 +76,8 @@ pub struct Rig {
     pub daw_chat_rust: bool,
     /// The model that Claude Code answers the chat with, such as "sonnet". "": it isn't asked.
     pub daw_chat_claude: String,
+    /// The model for Smart & Slow (high effort) Claude Code tier, defaulting to "opus" when `daw_chat_claude` is set.
+    pub daw_chat_smart: String,
     /// On the chat's page, a model that isn't sure passes the message to the next one.
     pub daw_chat_passes_on: bool,
 }
@@ -201,6 +204,17 @@ impl Rig {
         let ask_raw = value("ask_dir");
         let ask_dir =
             resolve_ask_dir(&ask_raw, expanded(&ask_raw, env), expanded(OLD_ASK_DIR, env), old_ask_exists, ask_exists);
+        let daw_chat_claude = value("daw_chat_claude");
+        let daw_chat_smart = {
+            let explicit = value("daw_chat_smart");
+            if !explicit.is_empty() {
+                explicit
+            } else if !daw_chat_claude.is_empty() {
+                "opus".to_owned()
+            } else {
+                String::new()
+            }
+        };
         let rig = Rig {
             live_app: value("live_app"),
             sets_dir: path("sets_dir"),
@@ -215,7 +229,8 @@ impl Rig {
             edit_model_shadow: parse_switch("edit_model_shadow", &value("edit_model_shadow"))?,
             daw_chat: parse_switch("daw_chat", &value("daw_chat"))?,
             daw_chat_rust: parse_switch("daw_chat_rust", &value("daw_chat_rust"))?,
-            daw_chat_claude: value("daw_chat_claude"),
+            daw_chat_claude,
+            daw_chat_smart,
             daw_chat_passes_on: parse_switch("daw_chat_passes_on", &value("daw_chat_passes_on"))?,
             daw_chat_key: path("daw_chat_key"),
             daw_chat_dollars: parse_dollars(&value("daw_chat_dollars"))?,
@@ -304,6 +319,19 @@ mod tests {
         assert_eq!(rig.daw_chat_tells, vec!["level", "pan"]);
         assert_eq!(rig.ask_dir, PathBuf::from("/Users/tester/_agent_scratch/zpkt-app/ask"));
         assert_eq!(unknown, vec!["bogus_key"]);
+        assert_eq!(rig.daw_chat_smart, "");
+
+        // daw_chat_claude set -> daw_chat_smart defaults to "opus"
+        let t_claude = parse_toml("daw_chat_claude = \"sonnet\"\n", "claude.toml").unwrap();
+        let (rig_c, _) = Rig::from_table(&t_claude, &env, false, false).unwrap();
+        assert_eq!(rig_c.daw_chat_claude, "sonnet");
+        assert_eq!(rig_c.daw_chat_smart, "opus");
+
+        // Explicit daw_chat_smart overrides default
+        let t_smart =
+            parse_toml("daw_chat_claude = \"sonnet\"\ndaw_chat_smart = \"claude-opus-4-6\"\n", "smart.toml").unwrap();
+        let (rig_s, _) = Rig::from_table(&t_smart, &env, false, false).unwrap();
+        assert_eq!(rig_s.daw_chat_smart, "claude-opus-4-6");
     }
 
     #[test]

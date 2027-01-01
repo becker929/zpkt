@@ -33,6 +33,11 @@ const ChatApi = (() => {
     reference: song => ask(`/reference?song=${encodeURIComponent(song)}`),
     setReference: (song, path) => ask("/reference", { song, path }),
     clearReference: song => ask("/reference", { song, clear: true }),
+    options: () => ask("/options"),
+    setOptions: cascade_smart_slow => ask("/options", { cascade_smart_slow }),
+    aliases: song => ask(`/aliases?song=${encodeURIComponent(song || "")}`),
+    addAlias: (song, scope, alias, target) => ask("/aliases", { song: song || "", scope, alias, target }),
+    removeAlias: (song, scope, alias) => ask("/aliases", { song: song || "", scope, alias, remove: true }),
     say: async (song, text, here, on) => follow((await ask("/say", { song, text, here })).job, on),
     send: (song, to, what, here) => once("/send", { song, to, ...what, here, key: tap() }),   // {job, id} of its turn. `what`: {text} or {of: turn}
     stop: (song, id, to) => ask("/stop", { song, id, to }),
