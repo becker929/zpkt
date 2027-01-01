@@ -104,6 +104,7 @@ header .mid{display:flex;align-items:center;gap:6px;padding:4px 12px}
 .noted{color:var(--mute);margin:0}
 
 /* an answer from before: one line, and a tap opens it to listen again */
+.earlier{width:100%;min-height:44px;border:1.5px dashed var(--line);border-radius:10px;background:var(--panel);color:var(--ink);font-weight:600;padding:8px 12px}
 .past{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;text-align:left;background:none;border:1px solid var(--hair);border-radius:10px;padding:6px 10px}
 .past span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .past b{font-weight:600;white-space:nowrap}

@@ -9,12 +9,12 @@
   const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k !== null && k !== undefined)); return e; };
   const button = (text, onclick, props = {}) => make("button", { type: "button", textContent: text, onclick, ...props });
   const WIDE = 32, OLD = ["before", "now"];   // bars around the place; the names of the song without the edit
-  const FEW = 2;   // lines of a text, and notes, that a card shows before "More": the player and the keys stay in sight
+  const FEW = 2, PAGE = 20;   // lines before "More"; turns shown initially and per "Show earlier" tap
   const LOUD = new Map();   // the mark of a whole song: the bars that have sound, once zpkt has measured them
   const LETTER = { lfm3: "L", deepseek: "D", claude: "C", gemini: "G", zpkt: "z" };   // no maker's logo: their terms ask for a permission first
   const ARROW = '<svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17V4M4.5 9.5L10 4l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.6"/></svg>';
   // models: null when the server knows only one. turns: every message, also one without a card. about: the one that a tap with nothing typed asks about
-  const S = { song: null, takes: [], turns: [], open: null, about: null, busy: false, going: 0, line: Promise.resolve(), on: true, models: null, to: "deepseek" };
+  const S = { song: null, takes: [], turns: [], older: [], moreBtn: null, open: null, about: null, busy: false, going: 0, line: Promise.resolve(), on: true, models: null, to: "deepseek" };
 
   const bar = () => 240 / S.song.tempo;                             // seconds in a bar of four beats
   const inBars = ([a, b]) => a === b ? `Bar ${a}` : `Bars ${a} to ${b}`;
@@ -552,6 +552,37 @@
     $("send").click();
   };
 
+  // ---- pagination for long conversations: render only the latest PAGE turns initially
+  function showEarlier() {
+    if (!S.older.length || !S.moreBtn) return;
+    const thread = $("thread"), prevH = thread.scrollHeight;
+    const batch = S.older.splice(-PAGE);
+    const frag = document.createDocumentFragment();
+    if (S.models) {
+      const addedTurns = [], addedTakes = [];
+      for (const take of batch) {
+        const t = Object.assign(taken({ seconds: {}, ...take }), { truth: [take.used, take.picked] });
+        t.box = make("div", { className: "answers", hidden: true });
+        frag.append(make("div", { className: "said", textContent: t.message }), t.box);
+        addedTurns.push(t);
+        if (t.keys.length) { t.el = past(t); frag.append(t.el); addedTakes.push(t); }
+      }
+      S.turns.unshift(...addedTurns);
+      S.takes.unshift(...addedTakes);
+      addedTurns.forEach(answers);
+    } else {
+      for (const t of batch) {
+        t.el = past(t);
+        frag.append(make("div", { className: "said", textContent: t.message }), t.el);
+      }
+      S.takes.unshift(...batch);
+    }
+    S.moreBtn.after(frag);
+    if (S.older.length) S.moreBtn.textContent = `Show earlier turns (${S.older.length} more)`;
+    else { S.moreBtn.remove(); S.moreBtn = null; }
+    thread.scrollTop += thread.scrollHeight - prevH;
+  }
+
   // ---- a song
   let opening = 0;
   async function begin(name) {
@@ -559,7 +590,7 @@
     if ($("versions").open) $("versions").close();
     if ($("newsong").open) $("newsong").close();
     if ($("reference").open) $("reference").close();
-    Player.stop(); Object.assign(S, { takes: [], turns: [], open: null, about: null, busy: false, going: 0, line: Promise.resolve(), listened: false }); $("list").replaceChildren();
+    Player.stop(); Object.assign(S, { takes: [], turns: [], older: [], moreBtn: null, open: null, about: null, busy: false, going: 0, line: Promise.resolve(), listened: false }); $("list").replaceChildren();
     try {
       const got = await ChatApi.open(name);
       if (mine !== opening) return;
@@ -570,13 +601,31 @@
       if (last) { song.el = past(song); $("list").append(song.el); } else open(song);
       if (S.models) {
         const now = S.song, at = takes.length ? last.id : 0;
-        for (const take of got.takes) { const t = turn(take); if (!t.keys.length) continue; S.takes.push(t); if (t.id === at) open(t); else { t.el = past(t); $("list").append(t.el); } }
+        let split = Math.max(0, got.takes.length - PAGE);
+        for (const one of got.jobs) {
+          const idx = got.takes.findIndex(t => t.id === one.id);
+          if (idx >= 0 && idx < split) split = idx;
+        }
+        S.older = got.takes.slice(0, split);
+        if (S.older.length) {
+          S.moreBtn = button(`Show earlier turns (${S.older.length} more)`, showEarlier, { id: "earlier", className: "earlier" });
+          $("list").append(S.moreBtn);
+        }
+        for (const take of got.takes.slice(split)) { const t = turn(take); if (!t.keys.length) continue; S.takes.push(t); if (t.id === at) open(t); else { t.el = past(t); $("list").append(t.el); } }
         S.about = S.turns.at(-1) || null; S.turns.forEach(answers); down();
         for (const one of got.jobs) {
           const t = S.turns.find(t => t.id === one.id) || turn({ message: one.text }, { id: one.id });
           went(1); hear(t, one.job, one.to, now).catch(e => { if (S.song === now) lost(t, one.to, e.message); }).then(() => { if (S.song === now) went(-1); });
         }
-      } else for (const t of takes) { said(t.message); S.takes.push(t); if (t === last) open(t); else { t.el = past(t); $("list").append(t.el); } }
+      } else {
+        const split = Math.max(0, takes.length - PAGE);
+        S.older = takes.slice(0, split);
+        if (S.older.length) {
+          S.moreBtn = button(`Show earlier turns (${S.older.length} more)`, showEarlier, { id: "earlier", className: "earlier" });
+          $("list").append(S.moreBtn);
+        }
+        for (const t of takes.slice(split)) { said(t.message); S.takes.push(t); if (t === last) open(t); else { t.el = past(t); $("list").append(t.el); } }
+      }
       if (!got.on) say("The chat is off. Put daw_chat = true in ~/.config/zpkt/rig.toml and start the app again.");
       box(); if (!S.models && got.job) send(got.text || "…", got.job);
     } catch (e) { say(e.message, true); }
