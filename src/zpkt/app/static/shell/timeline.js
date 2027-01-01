@@ -390,7 +390,7 @@ window.zpktTimeline = (L, page) => {
         const from = r.start / per() + 1, to = r.end / per() + 1;
         if (to <= a || from > z + 1) return "";
         const px = wb(to - from) * cw;
-        return `<i class="rg ${r.muted ? "muted" : ""} ${px < 36 ? "nn" : ""}" data-r="${esc(r.id)}" style="left:${pct(xb(from))};width:${pct(wb(to - from))};${r.color ? `--c:${esc(r.color)}` : ""}" title="${esc(r.name)}"><span>${esc(r.name)}</span>${inside(r, from, to, px)}</i>`;
+        return `<i class="rg ${r.muted ? "muted" : ""} ${px < 36 ? "nn" : ""}" data-r="${esc(r.id)}" role="button" tabindex="0" aria-label="Inspect clip ${esc(r.name)} on ${esc(t.name)}" style="left:${pct(xb(from))};width:${pct(wb(to - from))};${r.color ? `--c:${esc(r.color)}` : ""}" title="${esc(r.name)}"><span>${esc(r.name)}</span>${inside(r, from, to, px)}</i>`;
       }).join("");
       const lane = !t.lane ? "" : ` data-lane="${esc(t.id.slice(1))}" role="button" tabindex="0" aria-label="Edit the lane ${esc(t.name)}"`;  // a collage lane's name opens the lane editor (lane.js); no other track's can be edited there
       return `<div class="row trk ${t.muted ? "muted" : ""}"><span class="ln"${lane} title="${esc(t.name)}"><i class="cd" style="background:${esc(t.color || "#999")}"></i>${esc(t.name)}</span><div class="tr"><div class="tx">${rg}</div></div></div>`;
