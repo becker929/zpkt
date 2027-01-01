@@ -486,22 +486,35 @@
     $("song").replaceChildren(...list.map(n => make("option", { value: n, textContent: n, selected: n === chosen })));
     return chosen;
   }
-  $("new-btn").onclick = () => { $("nsays").textContent = ""; $("nname").value = ""; $("newsong").showModal(); $("nname").focus(); };
+  function checkNewSongInputs() {
+    const t = Number($("ntempo").value), b = Number($("nbars").value);
+    const badT = !Number.isFinite(t) || t < 40 || t > 300;
+    const badB = !Number.isFinite(b) || b < 1 || b > 512;
+    $("ntempo").setAttribute("aria-invalid", badT ? "true" : "false");
+    $("nbars").setAttribute("aria-invalid", badB ? "true" : "false");
+    const msg = badT ? "Tempo must be between 40 and 300 BPM." : badB ? "Length must be between 1 and 512 bars." : "";
+    $("nsays").textContent = msg;
+    $("nsays").classList.toggle("bad", !!msg);
+    return !msg;
+  }
+  $("ntempo").oninput = checkNewSongInputs;
+  $("nbars").oninput = checkNewSongInputs;
+  $("new-btn").onclick = () => { $("nsays").textContent = ""; $("nsays").classList.remove("bad"); $("nname").value = ""; $("ntempo").setAttribute("aria-invalid", "false"); $("nbars").setAttribute("aria-invalid", "false"); $("newsong").showModal(); $("nname").focus(); };
   $("nclose").onclick = () => $("newsong").close();
   $("newsong").onclick = e => { if (e.target === $("newsong")) $("newsong").close(); };
   $("nform").onsubmit = async e => {
     e.preventDefault();
-    const name = $("nname").value.trim(); if (!name) return;
+    const name = $("nname").value.trim(); if (!name || !checkNewSongInputs()) return;
     const tempo = Number($("ntempo").value) || 128, bars = Number($("nbars").value) || 16, starter = $("nstarter").value || "electronic";
     const btn = $("nform").querySelector("button[type=submit]");
-    btn.disabled = true; $("nsays").textContent = "Creating…";
+    btn.disabled = true; $("nsays").textContent = "Creating…"; $("nsays").classList.remove("bad");
     try {
       const got = await ChatApi.createSong(name, tempo, bars, starter);
       const made = got.song?.name || name;
       $("newsong").close();
       await reloadSongs(made);
       await begin(made);
-    } catch (err) { $("nsays").textContent = err.message; }
+    } catch (err) { $("nsays").textContent = err.message; $("nsays").classList.add("bad"); }
     finally { btn.disabled = false; }
   };
 
@@ -603,12 +616,13 @@
       }, { ariaLabel: `Remove ${r.scope} alias ${r.alias}` }))));
   }
   async function loadOptionsSheet() {
-    $("osays").textContent = ""; $("asays").textContent = "";
-    try {
-      const [opts, aliases] = await Promise.all([ChatApi.options(), ChatApi.aliases(S.song?.name || "")]);
-      showOptions(opts);
-      showAliases(aliases);
-    } catch (err) { $("osays").textContent = err.message; }
+    $("osays").textContent = ""; $("osays").classList.remove("bad");
+    $("asays").textContent = ""; $("asays").classList.remove("bad");
+    const [oRes, aRes] = await Promise.allSettled([ChatApi.options(), ChatApi.aliases(S.song?.name || "")]);
+    if (oRes.status === "fulfilled") showOptions(oRes.value);
+    else { $("osays").textContent = oRes.reason?.message || "Could not load options."; $("osays").classList.add("bad"); }
+    if (aRes.status === "fulfilled") showAliases(aRes.value);
+    else { $("asays").textContent = aRes.reason?.message || "Could not load aliases."; $("asays").classList.add("bad"); }
   }
   $("opts-btn").onclick = () => {
     $("aalias").value = ""; $("atarget").value = "";
