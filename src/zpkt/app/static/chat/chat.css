@@ -170,8 +170,10 @@ dialog .top{display:flex;align-items:center}dialog h2{flex:1;margin:0;font-size:
 #vsave button{background:var(--ink);color:var(--bg)}
 dialog button:disabled{opacity:.45}
 #vsays,.ssays{margin:8px 0;color:var(--mute);min-height:19px;overflow-wrap:anywhere}
+.ssays.bad{color:var(--bad)}
 .sform{display:grid;gap:10px;margin-top:8px}
 .sform input,.sform select{width:100%;font-size:16px;min-height:48px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:0 10px}
+.sform input[aria-invalid=true],.sform input:user-invalid{border-color:var(--bad)}
 .srow{display:flex;gap:8px;align-items:center}
 .srow label{flex:1;display:grid;gap:4px;font-size:13px;color:var(--mute)}
 .srow input,.srow select{flex:1 1 0;width:auto;min-width:0}
@@ -194,6 +196,7 @@ dialog button:disabled{opacity:.45}
 .otog small{color:var(--mute);font-size:12px;line-height:1.25;min-height:2.5em}
 #osays{min-height:2.7em}
 .ont{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:0 0 10px;padding:8px 10px;border:1px solid var(--hair);border-radius:10px;background:var(--bg);font-size:12px}
+.ont:empty{display:none}
 .ont dt{font-weight:700;white-space:nowrap}
 .ont dd{margin:0;color:var(--mute);overflow-wrap:anywhere}
 .alist{list-style:none;margin:0;padding:0}
