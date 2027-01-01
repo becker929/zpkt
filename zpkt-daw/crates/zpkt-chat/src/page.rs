@@ -200,10 +200,9 @@ impl Page {
         let takes: Vec<Value> =
             turns[turns.len().saturating_sub(LATELY)..].iter().map(|turn| self.take(turn)).collect();
         let bars = ((project.end_beat() / BAR).ceil() as i64).max(1);
-        let opts = crate::chat::load_options(&self.rig);
         Ok(json!({
             "song": {"name": song, "tempo": project.tempo(), "bars": bars}, "on": talk.on(), "takes": takes,
-            "jobs": going, "models": models, "options": {"cascade_smart_slow": opts.cascade_smart_slow},
+            "jobs": going, "models": models, "options": self.options_get(),
         }))
     }
 
@@ -292,13 +291,19 @@ impl Page {
 
     fn options_get(&self) -> Value {
         let opts = crate::chat::load_options(&self.rig);
-        json!({"cascade_smart_slow": opts.cascade_smart_slow})
+        json!({"cascade_smart_slow": opts.cascade_smart_slow, "ask_all_tiers": opts.ask_all_tiers})
     }
 
-    fn options_set(&self, cascade_smart_slow: bool) -> Result<Value, Wrong> {
-        let opts = crate::chat::ChatOptions { cascade_smart_slow };
+    fn options_set(&self, cascade_smart_slow: Option<bool>, ask_all_tiers: Option<bool>) -> Result<Value, Wrong> {
+        let mut opts = crate::chat::load_options(&self.rig);
+        if let Some(v) = cascade_smart_slow {
+            opts.cascade_smart_slow = v;
+        }
+        if let Some(v) = ask_all_tiers {
+            opts.ask_all_tiers = v;
+        }
         crate::chat::save_options(&self.rig, opts)?;
-        Ok(json!({"cascade_smart_slow": opts.cascade_smart_slow}))
+        Ok(json!({"cascade_smart_slow": opts.cascade_smart_slow, "ask_all_tiers": opts.ask_all_tiers}))
     }
 
     fn aliases_get(&self, song: Option<&str>) -> Result<Value, Wrong> {
@@ -445,6 +450,67 @@ impl Page {
             })
         };
         Ok((self.begin(job, work), id))
+    }
+
+    /// Sends a new message to multiple models simultaneously on the same turn.
+    /// Enters every model into the turn pool BEFORE starting any worker thread so sibling tiers
+    /// never race with auto-apply or pass-on.
+    fn send_many(self: &Arc<Page>, asked: &Asked, extra: &[Who]) -> Result<(i64, i64, Vec<Value>), Wrong> {
+        let mut all_targets = vec![asked.to];
+        for &who in extra {
+            if !all_targets.contains(&who) {
+                all_targets.push(who);
+            }
+        }
+        if let Some((primary_job, id)) = self.known(&asked.key) {
+            let mut jobs = vec![json!({"to": asked.to.key(), "job": primary_job})];
+            for &other in &all_targets[1..] {
+                let sub_key = format!("{}:{}", asked.key, other.key());
+                if let Some((sub_job, _)) = self.known(&sub_key) {
+                    jobs.push(json!({"to": other.key(), "job": sub_job}));
+                }
+            }
+            return Ok((primary_job, id, jobs));
+        }
+        let talk = self.talk(&asked.song)?;
+        if !talk.on() {
+            return Err(Wrong::new(OFF));
+        }
+        let primary = talk.enter(&asked.text, None, asked.to, &asked.key)?;
+        let id = primary.id;
+        let mut entered = vec![(asked.to, asked.key.clone(), primary, true)];
+        for &other in &all_targets[1..] {
+            let sub_key = format!("{}:{}", asked.key, other.key());
+            if let Ok(place) = talk.enter("", Some(id), other, &sub_key) {
+                entered.push((other, sub_key, place, false));
+            }
+        }
+        let mut jobs = Vec::with_capacity(entered.len());
+        let mut primary_job = 0;
+        for (idx, (who, key, place, is_primary)) in entered.into_iter().enumerate() {
+            let talk = Arc::clone(&talk);
+            let here = asked.here.clone();
+            let job = Job {
+                song: asked.song.clone(),
+                text: if is_primary { asked.text.clone() } else { String::new() },
+                key,
+                turn: id,
+                to: who.key(),
+                ..Job::default()
+            };
+            let work = move |tell: Tell| {
+                if let Some(turn) = talk.turn(place.id) {
+                    tell("asked", &turn);
+                }
+                talk.answered(&place, &here, tell)
+            };
+            let job_id = self.begin(job, work);
+            if idx == 0 {
+                primary_job = job_id;
+            }
+            jobs.push(json!({"to": who.key(), "job": job_id}));
+        }
+        Ok((primary_job, id, jobs))
     }
 
     fn keep(
@@ -681,8 +747,18 @@ impl Page {
             return Ok(Reply::json(200, &told));
         }
         if rest == "/options" {
-            let cascade = asked.get("cascade_smart_slow").and_then(Value::as_bool).ok_or(Bad::Form)?;
-            let told = self.options_set(cascade)?;
+            let cascade = match asked.get("cascade_smart_slow") {
+                Some(v) => Some(v.as_bool().ok_or(Bad::Form)?),
+                None => None,
+            };
+            let ask_all = match asked.get("ask_all_tiers") {
+                Some(v) => Some(v.as_bool().ok_or(Bad::Form)?),
+                None => None,
+            };
+            if cascade.is_none() && ask_all.is_none() {
+                return Err(Bad::Form);
+            }
+            let told = self.options_set(cascade, ask_all)?;
             return Ok(Reply::json(200, &told));
         }
         if rest == "/aliases" {
@@ -717,9 +793,16 @@ impl Page {
                 let to = Who::of(&said("to", 20)?).ok_or(Bad::Form)?;
                 let of = asked.get("of").and_then(py::int);
                 let text = if of.is_some() { String::new() } else { said("text", 4000)? };
-                let asked = Asked { song: song.clone(), text, of, to, key: said("key", 80)?, here };
-                let (job, id) = self.send(&asked, true)?;
-                json!({"job": job, "id": id})
+                let req = Asked { song: song.clone(), text: text.clone(), of, to, key: said("key", 80)?, here };
+                let opts = crate::chat::load_options(&self.rig);
+                if of.is_none() && opts.ask_all_tiers && !self.talk(song)?.is_local_command(&text) {
+                    let tiers = crate::chat::enabled_tiers(&self.rig, opts);
+                    let (job, id, jobs) = self.send_many(&req, &tiers)?;
+                    json!({"job": job, "id": id, "jobs": jobs})
+                } else {
+                    let (job, id) = self.send(&req, true)?;
+                    json!({"job": job, "id": id, "jobs": [{"to": to.key(), "job": job}]})
+                }
             }
             "/stop" => {
                 let to = said("to", 20)?;
