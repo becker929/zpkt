@@ -1,8 +1,8 @@
 """Fault-injecting HTTP reverse proxy between Chromium and `zpkt pages`.
 
 Every injected fault sets `X-QA-Injected-Fault: 1` so the Hard-Fault Oracle can
-tell injected faults apart from real server 5xx failures. All requests and faults
-are recorded in memory and dumped to the flight recorder on failure.
+tell injected faults apart from real server 5xx failures. Records exact
+(canonical_route, outcome) counts for the Endpoint x Chaos-Mode coverage matrix.
 """
 
 from __future__ import annotations
@@ -12,9 +12,11 @@ import json
 import random
 import threading
 import time
-from collections import deque
+from collections import defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+
+from coverage import normalize_route
 
 
 class FaultProfile:
@@ -26,6 +28,7 @@ class FaultProfile:
         self.error_503_rate: float = 0.0
         self.target_prefix: str = "/daw/chat/"
         self.history: deque[dict[str, Any]] = deque(maxlen=500)
+        self.route_outcomes: dict[str, int] = defaultdict(int)
 
     def configure(
         self,
@@ -58,8 +61,32 @@ class FaultProfile:
             return delay, "delay" if delay > 0 else ""
 
     def record(self, entry: dict[str, Any]) -> None:
+        route = normalize_route(str(entry.get("path") or ""))
+        fault = str(entry.get("fault") or "")
+        status = int(entry.get("status") or 0)
+        if fault == "drop":
+            bucket = "injected_drop"
+        elif fault == "503":
+            bucket = "injected_503"
+        elif fault == "upstream_error" or status == 502:
+            bucket = "upstream_502"
+        elif 400 <= status < 500:
+            bucket = "client_4xx"
+        elif 200 <= status < 300:
+            bucket = "slow_delay" if fault == "delay" else "ok_2xx"
+        else:
+            bucket = f"status_{status}"
         with self._lock:
             self.history.append(entry)
+            if route:
+                self.route_outcomes[f"{route}|{bucket}"] += 1
+                if bucket == "slow_delay":
+                    # A delayed 200 also proves route reachability.
+                    self.route_outcomes[f"{route}|ok_2xx"] += 1
+
+    def snapshot_route_outcomes(self) -> dict[str, int]:
+        with self._lock:
+            return dict(self.route_outcomes)
 
 
 class FaultProxy:

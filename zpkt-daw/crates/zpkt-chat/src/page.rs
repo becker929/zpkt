@@ -648,7 +648,11 @@ impl Page {
                 json!({"job": job, "id": id})
             }
             "/stop" => {
-                self.talk(song)?.stop(whole("id")?, Who::of(&said("to", 20)?).ok_or(Bad::Form)?);
+                let to = said("to", 20)?;
+                let id = whole("id")?;
+                if to != "zpkt" {
+                    self.talk(song)?.stop(id, Who::of(&to).ok_or(Bad::Form)?);
+                }
                 json!({"ok": true})
             }
             "/save" => {

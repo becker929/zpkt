@@ -256,4 +256,14 @@ fn chat_http_page_auth_versions_delete_time_and_undo() {
     assert_eq!(undone.status, 200);
     let _ = poll_job(port, &cookie, undone.json()["job"].as_i64().unwrap());
     assert_eq!(std::fs::read(&proj_path).unwrap(), original_bytes);
+
+    // 8. Clicking Stop on a deterministic "zpkt" turn is a benign 200 (never 400 Bad Request)
+    let stop_zpkt = http(
+        port,
+        "POST",
+        "/daw/chat/stop",
+        Some(&cookie),
+        Some(&json!({"song": "demo", "id": turn_id, "to": "zpkt"})),
+    );
+    assert_eq!(stop_zpkt.status, 200, "stop zpkt should not 400: {}", stop_zpkt.body);
 }
