@@ -200,9 +200,10 @@ impl Page {
         let takes: Vec<Value> =
             turns[turns.len().saturating_sub(LATELY)..].iter().map(|turn| self.take(turn)).collect();
         let bars = ((project.end_beat() / BAR).ceil() as i64).max(1);
+        let opts = crate::chat::load_options(&self.rig);
         Ok(json!({
             "song": {"name": song, "tempo": project.tempo(), "bars": bars}, "on": talk.on(), "takes": takes,
-            "jobs": going, "models": models,
+            "jobs": going, "models": models, "options": {"cascade_smart_slow": opts.cascade_smart_slow},
         }))
     }
 
@@ -287,6 +288,49 @@ impl Page {
         let talk = self.talk(song)?;
         crate::reference::clear(&talk.dir)?;
         Ok(json!({"attached": false}))
+    }
+
+    fn options_get(&self) -> Value {
+        let opts = crate::chat::load_options(&self.rig);
+        json!({"cascade_smart_slow": opts.cascade_smart_slow})
+    }
+
+    fn options_set(&self, cascade_smart_slow: bool) -> Result<Value, Wrong> {
+        let opts = crate::chat::ChatOptions { cascade_smart_slow };
+        crate::chat::save_options(&self.rig, opts)?;
+        Ok(json!({"cascade_smart_slow": opts.cascade_smart_slow}))
+    }
+
+    fn aliases_get(&self, song: Option<&str>) -> Result<Value, Wrong> {
+        let dir = match song.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(name) => Some(self.talk(name)?.dir.clone()),
+            None => None,
+        };
+        Ok(crate::ontology::payload(&self.rig, dir.as_deref()))
+    }
+
+    fn aliases_post(
+        &self,
+        song: &str,
+        scope: crate::ontology::Scope,
+        alias: &str,
+        target: &str,
+        remove: bool,
+    ) -> Result<Value, Wrong> {
+        let song = song.trim();
+        let dir = if !song.is_empty() {
+            Some(self.talk(song)?.dir.clone())
+        } else if scope == crate::ontology::Scope::Song {
+            return Err(Wrong::new("choose a song for a song alias"));
+        } else {
+            None
+        };
+        if remove {
+            crate::ontology::remove_scoped(&self.rig, dir.as_deref(), scope, alias)?;
+        } else {
+            crate::ontology::set_scoped(&self.rig, dir.as_deref(), scope, alias, target)?;
+        }
+        Ok(crate::ontology::payload(&self.rig, dir.as_deref()))
     }
 
     /// A turn (`crate::chat::Turn`) as the page's card. No path is in it.
@@ -537,8 +581,21 @@ impl Page {
             self.get(rest, asked)
         } else {
             if asked.method != "POST"
-                || !["/open", "/new", "/reference", "/say", "/send", "/stop", "/keep", "/why", "/save", "/put-back"]
-                    .contains(&rest)
+                || ![
+                    "/open",
+                    "/new",
+                    "/reference",
+                    "/options",
+                    "/aliases",
+                    "/say",
+                    "/send",
+                    "/stop",
+                    "/keep",
+                    "/why",
+                    "/save",
+                    "/put-back",
+                ]
+                .contains(&rest)
             {
                 return Reply::not_found();
             }
@@ -566,6 +623,8 @@ impl Page {
             }
             "/versions" => self.versions(song()?)?,
             "/reference" => self.reference_get(song()?)?,
+            "/options" => self.options_get(),
+            "/aliases" => self.aliases_get(of("song"))?,
             "/now" => self.song_now(song()?)?,
             "/whole" => self.whole(song()?, of("had").unwrap_or_default())?,
             _ => {
@@ -619,6 +678,21 @@ impl Page {
             let bars = asked.get("bars").and_then(py::int);
             let starter = asked.get("starter").and_then(Value::as_str).unwrap_or("");
             let told = self.create_song(&name, tempo, bars, starter)?;
+            return Ok(Reply::json(200, &told));
+        }
+        if rest == "/options" {
+            let cascade = asked.get("cascade_smart_slow").and_then(Value::as_bool).ok_or(Bad::Form)?;
+            let told = self.options_set(cascade)?;
+            return Ok(Reply::json(200, &told));
+        }
+        if rest == "/aliases" {
+            let song_name = asked.get("song").and_then(Value::as_str).unwrap_or("");
+            let scope_str = asked.get("scope").and_then(Value::as_str).unwrap_or("song");
+            let scope = crate::ontology::Scope::parse(scope_str).ok_or(Bad::Form)?;
+            let alias = said("alias", 80)?;
+            let remove = asked.get("remove").and_then(Value::as_bool).unwrap_or(false);
+            let target = if remove { String::new() } else { said("target", 160)? };
+            let told = self.aliases_post(song_name, scope, &alias, &target, remove)?;
             return Ok(Reply::json(200, &told));
         }
         let song = &said("song", usize::MAX)?;

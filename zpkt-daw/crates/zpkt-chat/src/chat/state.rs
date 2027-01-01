@@ -14,7 +14,14 @@ use super::{Turn, id_of, stands, texts};
 use crate::words::{self, rows};
 
 /// Determines the next model to receive a passed-on message, or `None` if pass-on does not apply.
-pub(crate) fn next_pass_on<F>(from: Who, passes_on: bool, goes_on: bool, replies: &[Row], can_answer: F) -> Option<Who>
+pub(crate) fn next_pass_on<F>(
+    from: Who,
+    passes_on: bool,
+    goes_on: bool,
+    cascade_smart_slow: bool,
+    replies: &[Row],
+    can_answer: F,
+) -> Option<Who>
 where
     F: Fn(Who) -> bool,
 {
@@ -22,7 +29,7 @@ where
         return None;
     }
     let later = || EVERY.into_iter().skip_while(|who| *who != from).skip(1);
-    let next = later().find(|who| can_answer(*who))?;
+    let next = later().find(|who| (*who != Who::SmartSlow || cascade_smart_slow) && can_answer(*who))?;
     if replies.iter().any(|reply| later().any(|who| py::said(reply, "by") == who.key())) {
         return None;
     }
@@ -319,19 +326,30 @@ mod tests {
 
     #[test]
     fn pass_on_never_repeats_and_respects_order() {
-        let enabled = |w: Who| matches!(w, Who::Lfm3 | Who::DeepSeek | Who::Claude);
+        let enabled = |w: Who| matches!(w, Who::Lfm3 | Who::DeepSeek | Who::Claude | Who::SmartSlow);
         // LFM3 -> DeepSeek
-        assert_eq!(next_pass_on(Who::Lfm3, true, true, &[], enabled), Some(Who::DeepSeek));
+        assert_eq!(next_pass_on(Who::Lfm3, true, true, false, &[], enabled), Some(Who::DeepSeek));
         // If DeepSeek already replied, LFM3 does NOT pass on to Claude
         let replies = vec![row_of(json!({"by": "deepseek", "state": "done"}))];
-        assert_eq!(next_pass_on(Who::Lfm3, true, true, &replies, enabled), None);
+        assert_eq!(next_pass_on(Who::Lfm3, true, true, false, &replies, enabled), None);
         // DeepSeek -> Claude
-        assert_eq!(next_pass_on(Who::DeepSeek, true, true, &replies, enabled), Some(Who::Claude));
-        // Claude has no enabled successor
-        assert_eq!(next_pass_on(Who::Claude, true, true, &replies, enabled), None);
+        assert_eq!(next_pass_on(Who::DeepSeek, true, true, false, &replies, enabled), Some(Who::Claude));
+        // Claude stops when cascade_smart_slow is false
+        assert_eq!(next_pass_on(Who::Claude, true, true, false, &replies, enabled), None);
+        // Claude -> Smart & Slow when cascade_smart_slow is true
+        assert_eq!(next_pass_on(Who::Claude, true, true, true, &replies, enabled), Some(Who::SmartSlow));
+        // Smart & Slow has no enabled successor
+        assert_eq!(next_pass_on(Who::SmartSlow, true, true, true, &replies, enabled), None);
+        // If Smart & Slow already replied, Claude does NOT pass on again
+        let with_smart = vec![row_of(json!({"by": "smart", "state": "done"}))];
+        assert_eq!(next_pass_on(Who::Claude, true, true, true, &with_smart, enabled), None);
+        // DeepSeek skips Smart & Slow when Claude is unavailable and cascade_smart_slow is false
+        let no_claude = |w: Who| matches!(w, Who::Lfm3 | Who::DeepSeek | Who::SmartSlow);
+        assert_eq!(next_pass_on(Who::DeepSeek, true, true, false, &[], no_claude), None);
+        assert_eq!(next_pass_on(Who::DeepSeek, true, true, true, &[], no_claude), Some(Who::SmartSlow));
         // Disabled passes_on or halted turn blocks pass-on
-        assert_eq!(next_pass_on(Who::Lfm3, false, true, &[], enabled), None);
-        assert_eq!(next_pass_on(Who::Lfm3, true, false, &[], enabled), None);
+        assert_eq!(next_pass_on(Who::Lfm3, false, true, true, &[], enabled), None);
+        assert_eq!(next_pass_on(Who::Lfm3, true, false, true, &[], enabled), None);
     }
 
     #[test]

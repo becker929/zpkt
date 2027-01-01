@@ -266,4 +266,110 @@ fn chat_http_page_auth_versions_delete_time_and_undo() {
         Some(&json!({"song": "demo", "id": turn_id, "to": "zpkt"})),
     );
     assert_eq!(stop_zpkt.status, 200, "stop zpkt should not 400: {}", stop_zpkt.body);
+
+    // 9. HTML contains Options menu + Ontology/Alias elements; /open includes Smart & Slow + options
+    assert!(page.body.contains("id=\"opts-btn\""));
+    assert!(page.body.contains("id=\"options\""));
+    assert!(page.body.contains("id=\"opt-smart-slow\""));
+    assert!(page.body.contains("id=\"aform\""));
+    assert!(page.body.contains("id=\"alist\""));
+    let opened_j = opened.json();
+    assert_eq!(opened_j["options"]["cascade_smart_slow"], false);
+    assert!(opened_j["models"].as_array().unwrap().iter().any(|m| m["key"] == "smart" && m["name"] == "Smart & Slow"));
+
+    // 10. GET/POST /daw/chat/options persists live and reflects in /open
+    let opt0 = http(port, "GET", "/daw/chat/options", Some(&cookie), None);
+    assert_eq!(opt0.status, 200);
+    assert_eq!(opt0.json()["cascade_smart_slow"], false);
+    let opt1 = http(port, "POST", "/daw/chat/options", Some(&cookie), Some(&json!({"cascade_smart_slow": true})));
+    assert_eq!(opt1.status, 200, "POST /options failed: {}", opt1.body);
+    assert_eq!(opt1.json()["cascade_smart_slow"], true);
+    let opt_read = http(port, "GET", "/daw/chat/options", Some(&cookie), None).json();
+    assert_eq!(opt_read["cascade_smart_slow"], true);
+    let opened2 = http(port, "POST", "/daw/chat/open", Some(&cookie), Some(&json!({"song": "demo"}))).json();
+    assert_eq!(opened2["options"]["cascade_smart_slow"], true);
+
+    // 11. GET/POST /daw/chat/aliases (global + song override + delete) + ontology table
+    let al0 = http(port, "GET", "/daw/chat/aliases?song=demo", Some(&cookie), None);
+    assert_eq!(al0.status, 200, "GET /aliases failed: {}", al0.body);
+    assert_eq!(al0.json()["ontology"].as_array().unwrap().len(), 9);
+    let al_g = http(
+        port,
+        "POST",
+        "/daw/chat/aliases",
+        Some(&cookie),
+        Some(&json!({"song": "demo", "scope": "global", "alias": "checkpoint", "target": "snapshot"})),
+    );
+    assert_eq!(al_g.status, 200, "POST global alias failed: {}", al_g.body);
+    assert_eq!(al_g.json()["global"]["checkpoint"], "snapshot");
+    let al_g2 = http(
+        port,
+        "POST",
+        "/daw/chat/aliases",
+        Some(&cookie),
+        Some(&json!({"song": "demo", "scope": "global", "alias": "boom", "target": "Global Kick"})),
+    );
+    assert_eq!(al_g2.status, 200);
+    let al_s = http(
+        port,
+        "POST",
+        "/daw/chat/aliases",
+        Some(&cookie),
+        Some(&json!({"song": "demo", "scope": "song", "alias": "boom", "target": "Bass"})),
+    );
+    assert_eq!(al_s.status, 200, "POST song alias failed: {}", al_s.body);
+    assert_eq!(al_s.json()["effective"]["boom"], "Bass");
+
+    // 12. Deterministic chat alias command + automatic alias expansion in `solo` (zero LLM calls!)
+    let cmd_add = http(
+        port,
+        "POST",
+        "/daw/chat/send",
+        Some(&cookie),
+        Some(
+            &json!({"song": "demo", "to": "deepseek", "text": "alias 'lowend' = 'Bass'", "key": "tap-alias-1", "here": {}}),
+        ),
+    );
+    assert_eq!(cmd_add.status, 200, "alias chat command failed: {}", cmd_add.body);
+    let add_news = poll_job(port, &cookie, cmd_add.json()["job"].as_i64().unwrap());
+    let add_take = add_news.iter().rev().find_map(|n| n.get("take")).expect("take for alias command");
+    assert!(add_take["said"].as_str().unwrap_or("").contains("Saved song alias"), "{add_take}");
+
+    let cmd_list = http(
+        port,
+        "POST",
+        "/daw/chat/send",
+        Some(&cookie),
+        Some(&json!({"song": "demo", "to": "deepseek", "text": "show aliases", "key": "tap-alias-2", "here": {}})),
+    );
+    assert_eq!(cmd_list.status, 200);
+    let list_news = poll_job(port, &cookie, cmd_list.json()["job"].as_i64().unwrap());
+    let list_take = list_news.iter().rev().find_map(|n| n.get("take")).expect("take for show aliases");
+    let list_said = list_take["said"].as_str().unwrap_or("");
+    assert!(list_said.contains("lowend → Bass") && list_said.contains("ZPKT ontology"), "{list_take}");
+
+    // Automatic alias expansion: "solo lowend" expands to "solo Bass" deterministically via zpkt
+    let cmd_solo = http(
+        port,
+        "POST",
+        "/daw/chat/send",
+        Some(&cookie),
+        Some(&json!({"song": "demo", "to": "deepseek", "text": "solo lowend", "key": "tap-alias-3", "here": {}})),
+    );
+    assert_eq!(cmd_solo.status, 200);
+    let solo_news = poll_job(port, &cookie, cmd_solo.json()["job"].as_i64().unwrap());
+    let solo_take = solo_news.iter().rev().find_map(|n| n.get("take")).expect("take for solo lowend");
+    assert_eq!(solo_take["solo"], true, "expected alias expansion to solo Bass: {solo_take}");
+    assert_eq!(solo_take["message"], "solo lowend");
+
+    // Delete via HTTP API and verify gone
+    let al_del = http(
+        port,
+        "POST",
+        "/daw/chat/aliases",
+        Some(&cookie),
+        Some(&json!({"song": "demo", "scope": "song", "alias": "lowend", "remove": true})),
+    );
+    assert_eq!(al_del.status, 200);
+    assert!(al_del.json()["song"].get("lowend").is_none());
 }

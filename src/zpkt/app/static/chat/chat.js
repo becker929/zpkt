@@ -11,7 +11,7 @@
   const WIDE = 32, OLD = ["before", "now"];   // bars around the place; the names of the song without the edit
   const FEW = 2, PAGE = 20;   // lines before "More"; turns shown initially and per "Show earlier" tap
   const LOUD = new Map();   // the mark of a whole song: the bars that have sound, once zpkt has measured them
-  const LETTER = { lfm3: "L", deepseek: "D", claude: "C", gemini: "G", zpkt: "z" };   // no maker's logo: their terms ask for a permission first
+  const LETTER = { lfm3: "L", deepseek: "D", claude: "C", smart: "S", gemini: "G", zpkt: "z" };   // no maker's logo: their terms ask for a permission first
   const ARROW = '<svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17V4M4.5 9.5L10 4l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.6"/></svg>';
   // models: null when the server knows only one. turns: every message, also one without a card. about: the one that a tap with nothing typed asks about
   const S = { song: null, takes: [], turns: [], older: [], moreBtn: null, open: null, about: null, busy: false, going: 0, line: Promise.resolve(), on: true, models: null, to: "deepseek" };
@@ -418,7 +418,7 @@
 
   Player.changed = () => { $("again").hidden = !Player.asks; document.body.classList.toggle("asks", Player.asks); if (Player.playing) S.listened = true; if (S.open) draw(S.open); };
   addEventListener("keydown", e => {   // with nothing typed: space plays, the arrows switch
-    if (e.metaKey || e.ctrlKey || e.altKey || $("versions").open || e.target.closest("input,select,[role=tab]") || (e.target.closest("button") && e.key === " ") || $("in").value) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || $("versions").open || $("newsong").open || $("reference").open || $("options").open || e.target.closest("input,select,[role=tab]") || (e.target.closest("button") && e.key === " ") || $("in").value) return;
     const t = S.open; if (!t || !t.live) return;
     if (e.key === " ") { e.preventDefault(); toggle(); }
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -552,6 +552,82 @@
     $("send").click();
   };
 
+  // ---- options sheet (/daw/chat/options, /daw/chat/aliases)
+  function showOptions(opts) {
+    const on = !!(opts && opts.cascade_smart_slow);
+    $("opt-smart-slow").checked = on;
+    $("opt-chain").textContent = on ? "LFM3 → DeepSeek → Claude → Smart & Slow (Opus)" : "LFM3 → DeepSeek → Claude";
+  }
+  function showAliases(data) {
+    const ont = data?.ontology || [];
+    $("ont-list").replaceChildren(...ont.flatMap(e => [make("dt", { textContent: e.term }), make("dd", { textContent: e.meaning })]));
+    const rows = [
+      ...Object.entries(data?.song || {}).map(([alias, target]) => ({ scope: "song", label: "This song", alias, target })),
+      ...Object.entries(data?.global || {}).map(([alias, target]) => ({ scope: "global", label: "Global", alias, target })),
+    ];
+    if (!rows.length) {
+      $("alist").replaceChildren();
+      if (!$("asays").textContent) $("asays").textContent = "No aliases yet. Add one above or type alias 'tsss' = 'Hat Offbeat' in chat.";
+      return;
+    }
+    $("alist").replaceChildren(...rows.map(r => make("li", {},
+      make("div", { className: "amain" },
+        make("b", { textContent: r.alias }),
+        make("span", { textContent: ` → ${r.target}` }),
+        make("span", { className: "atag", textContent: r.label })),
+      button("Remove", async () => {
+        $("asays").textContent = `Removing “${r.alias}”…`;
+        try {
+          const got = await ChatApi.removeAlias(S.song?.name || "", r.scope, r.alias);
+          $("asays").textContent = `Removed ${r.scope} alias “${r.alias}”.`;
+          showAliases(got);
+        } catch (err) { $("asays").textContent = err.message; }
+      }, { ariaLabel: `Remove ${r.scope} alias ${r.alias}` }))));
+  }
+  async function loadOptionsSheet() {
+    $("osays").textContent = ""; $("asays").textContent = "";
+    try {
+      const [opts, aliases] = await Promise.all([ChatApi.options(), ChatApi.aliases(S.song?.name || "")]);
+      showOptions(opts);
+      showAliases(aliases);
+    } catch (err) { $("osays").textContent = err.message; }
+  }
+  $("opts-btn").onclick = () => {
+    $("aalias").value = ""; $("atarget").value = "";
+    $("ascope").value = S.song ? "song" : "global";
+    $("options").showModal(); $("options").focus();
+    loadOptionsSheet();
+  };
+  $("oclose").onclick = () => $("options").close();
+  $("options").onclick = e => { if (e.target === $("options")) $("options").close(); };
+  $("opt-smart-slow").onchange = async () => {
+    const wanted = $("opt-smart-slow").checked;
+    $("opt-smart-slow").disabled = true; $("osays").textContent = "Saving…";
+    try {
+      const got = await ChatApi.setOptions(wanted);
+      showOptions(got);
+      $("osays").textContent = got.cascade_smart_slow ? "Saved: cascade reaches Smart & Slow (Opus)." : "Saved: cascade stops at Claude.";
+    } catch (err) {
+      $("opt-smart-slow").checked = !wanted;
+      showOptions({ cascade_smart_slow: !wanted });
+      $("osays").textContent = err.message;
+    } finally { $("opt-smart-slow").disabled = false; }
+  };
+  $("aform").onsubmit = async e => {
+    e.preventDefault();
+    const alias = $("aalias").value.trim(), target = $("atarget").value.trim(), scope = $("ascope").value || "song";
+    if (!alias || !target) return;
+    const btn = $("aform").querySelector("button[type=submit]");
+    btn.disabled = true; $("asays").textContent = "Saving alias…";
+    try {
+      const got = await ChatApi.addAlias(S.song?.name || "", scope, alias, target);
+      $("aalias").value = ""; $("atarget").value = "";
+      $("asays").textContent = `Saved ${scope} alias “${alias}” → “${target}”.`;
+      showAliases(got);
+    } catch (err) { $("asays").textContent = err.message; }
+    finally { btn.disabled = false; }
+  };
+
   // ---- pagination for long conversations: render only the latest PAGE turns initially
   function showEarlier() {
     if (!S.older.length || !S.moreBtn) return;
@@ -590,11 +666,12 @@
     if ($("versions").open) $("versions").close();
     if ($("newsong").open) $("newsong").close();
     if ($("reference").open) $("reference").close();
+    if ($("options").open) $("options").close();
     Player.stop(); Object.assign(S, { takes: [], turns: [], older: [], moreBtn: null, open: null, about: null, busy: false, going: 0, line: Promise.resolve(), listened: false }); $("list").replaceChildren();
     try {
       const got = await ChatApi.open(name);
       if (mine !== opening) return;
-      S.song = got.song; S.on = got.on; S.models = got.models || null; pills(); if (typeof Whole !== "undefined") Whole.open(got.song); $("about").textContent = `${+got.song.tempo.toFixed(2)} bpm`; loadRef(got.song.name);
+      S.song = got.song; S.on = got.on; S.models = got.models || null; if (got.options) showOptions(got.options); pills(); if (typeof Whole !== "undefined") Whole.open(got.song); $("about").textContent = `${+got.song.tempo.toFixed(2)} bpm`; loadRef(got.song.name);
       try { localStorage.setItem("zpkt.chat.song", name); } catch { /* it opens the newest one then */ }
       const takes = got.takes.filter(t => t.keys.length).map(taken), song = blank(), last = takes.at(-1);
       song.start = last?.bars.length ? around(last.bars[0]) : 1;

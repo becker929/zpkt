@@ -20,7 +20,7 @@ header .mid{display:flex;align-items:center;gap:6px;padding:4px 12px}
 #song{-webkit-appearance:none;appearance:none;color:var(--ink);font-size:16px;font-weight:700;border:0;background:none;min-height:44px;flex:1;text-overflow:ellipsis;padding:0;margin:0}
 #home{flex:none;width:44px;height:44px;margin-left:-12px;display:grid;place-items:center;color:var(--ink)}
 #about{color:var(--mute);font-size:12px;white-space:nowrap}
-@media (max-width:440px){#about{display:none}}
+@media (max-width:440px){header .mid{gap:4px;padding:4px 8px}#home{margin-left:-8px}#about{display:none}.hbtn{padding:0 7px;font-size:12px}}
 
 /* the chat and the whole song: two tabs of one page. They lie over each other, so each one keeps its size, its place and
    what was typed in it while the other is seen */
@@ -120,7 +120,8 @@ footer{flex:none;border-top:1px solid var(--line);background:var(--bg);padding:8
 /* a button for each model: its mark, an arrow and its name. The lime one is where Enter sends */
 #to{display:flex;gap:6px;padding:8px 12px 0}
 .to{flex:1 1 0;min-height:52px;display:flex;flex-wrap:wrap;place-content:center;align-items:center;gap:1px 6px;padding:4px 2px;border:1.5px solid var(--line);border-radius:26px;background:var(--panel)}
-.to small{flex:0 0 100%;font-size:12px;font-weight:600;text-align:center}
+.to small{flex:0 0 100%;font-size:12px;font-weight:600;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;padding:0 2px}
+@media (max-width:440px){#to{gap:4px;padding:8px 8px 0}.to small{font-size:11px}}
 .to.first{background:var(--acc);color:var(--acc-ink)}
 .to:disabled,.to[aria-disabled=true]{opacity:.45}
 .to.thinks:disabled{opacity:.9;animation:wait .6s infinite alternate}
@@ -132,6 +133,7 @@ footer{flex:none;border-top:1px solid var(--line);background:var(--bg);padding:8
 .mk{flex:none;display:inline-grid;place-items:center;width:20px;height:20px;border:1.5px solid currentColor;border-radius:4px;font:700 12px/1 'Helvetica Neue',Helvetica,Arial,sans-serif}
 .mk.deepseek{border-radius:50%}
 .mk.claude{border-radius:7px 7px 7px 0}
+.mk.smart{border-radius:50%;border-style:double;border-width:3px}
 .mk.gemini{border-style:dashed}
 
 /* what each model says, in the order of asking */
@@ -154,6 +156,7 @@ footer{flex:none;border-top:1px solid var(--line);background:var(--bg);padding:8
 
 /* the saved versions, new song and reference sheets */
 .hbtn{flex:none;min-height:44px;min-width:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:none;font-size:13px;font-weight:600;white-space:nowrap}
+#opts-btn{width:44px;padding:0;font-size:18px;display:inline-grid;place-items:center}
 #ref-btn.on{background:var(--acc);color:var(--acc-ink)}
 dialog{width:100%;max-width:560px;max-height:80dvh;margin:auto auto 0;border:1.5px solid var(--line);border-radius:14px 14px 0 0;background:var(--panel);color:var(--ink);padding:10px 12px calc(12px + env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain}
 dialog:focus-visible{outline:0}
@@ -179,6 +182,23 @@ dialog button:disabled{opacity:.45}
 #vlist{list-style:none;margin:0;padding:0}
 #vlist li{display:flex;align-items:center;gap:10px;min-height:60px;border-top:1px solid var(--hair);padding:5px 0}
 #vlist div{flex:1;overflow-wrap:anywhere}#vlist b{display:block;font-size:15px}#vlist small{color:var(--mute);font-size:13px}
+.ogroup{border-top:1px solid var(--hair);padding-top:10px;margin-top:8px}
+.ogroup:first-of-type{border-top:0;padding-top:4px;margin-top:0}
+.osec{margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mute)}
+.otog{display:flex;align-items:center;gap:12px;min-height:48px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer}
+.otog input{flex:none;width:22px;height:22px;margin:0;accent-color:var(--ink)}
+.otog span{flex:1;display:grid;gap:2px}
+.otog b{font-size:14px;line-height:1.2}
+.otog small{color:var(--mute);font-size:12px;line-height:1.25}
+.ont{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:0 0 10px;padding:8px 10px;border:1px solid var(--hair);border-radius:10px;background:var(--bg);font-size:12px}
+.ont dt{font-weight:700;white-space:nowrap}
+.ont dd{margin:0;color:var(--mute);overflow-wrap:anywhere}
+.alist{list-style:none;margin:0;padding:0}
+.alist li{display:flex;align-items:center;gap:8px;min-height:52px;border-top:1px solid var(--hair);padding:6px 0}
+.alist .amain{flex:1;overflow-wrap:anywhere}
+.alist b{font-size:14px}
+.alist .atag{display:inline-block;margin-left:6px;padding:1px 6px;border:1px solid var(--hair);border-radius:999px;font-size:11px;color:var(--mute);vertical-align:middle}
+.alist button{flex:none;min-height:44px;padding:0 12px;border:1.5px solid var(--line);border-radius:8px;background:var(--panel);font-weight:600}
 
 /* the whole song (static/shell/timeline.css), with keys for a thumb */
 #whole{padding:8px 0 calc(8px + env(safe-area-inset-bottom))}
