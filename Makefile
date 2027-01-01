@@ -1,7 +1,7 @@
 # zpkt: the core (zpkt.app, zpkt.ableton_live, zpkt.audio) is one uv project at the repo root; contrib and prototypes are their own.
 PYTEST   := uv run pytest -q -p no:cacheprovider
 
-.PHONY: setup rust rust-fmt rust-check remote-script local-guidance format lint types test test-all check quick fuzz fuzz-corpus
+.PHONY: setup rust rust-fmt rust-check qa-test remote-script local-guidance format lint types test test-legacy-python test-legacy-all check quick fuzz fuzz-corpus
 
 setup: remote-script  ## install the core's environment (every extra) and the Live Remote Script
 	uv sync -q --all-extras
@@ -23,6 +23,9 @@ rust-check:  ## Rust CI check locally: fmt, clippy (-D warnings) and workspace t
 	cargo fmt --manifest-path zpkt-daw/Cargo.toml --all --check
 	cargo clippy --manifest-path zpkt-daw/Cargo.toml --locked --all-targets -- -D warnings
 	cargo test --manifest-path zpkt-daw/Cargo.toml --locked --workspace
+
+qa-test:  ## zero-pytest stdlib unit tests for the containerized Xvfb chaos QA harness
+	python3 -m unittest discover -s tools/qa -p 'test_*.py' -v
 
 remote-script:
 	src/zpkt/ableton_live/remote_scripts/install.sh
@@ -53,13 +56,9 @@ types:  ## mypy on the core, the mix desk and the arranger
 	uv run --all-extras mypy --config-file contrib/mixdesk/mypy.ini
 	uv run --all-extras mypy --config-file contrib/arranger/mypy.ini
 
-quick: lint types  ## the everyday local check (about 2 min): the core in parallel, the mix desk and the arranger
-	$(PARALLEL) $(addprefix --ignore=,$(TIMED))
-	uv run --all-extras pytest -q -p no:cacheprovider $(TIMED)
-	$(PARALLEL) contrib/arranger/tests
-	$(PARALLEL) contrib/mixdesk/tests
+quick: lint rust-check qa-test  ## everyday zero-pytest check: ruff + Rust fmt/clippy/tests + QA harness unit tests
 
-fuzz:  ## the app's fuzzers, long (about 10 min): every layer, many examples (tests/app/test_fuzz*.py)
+fuzz:  ## the app's legacy Python fuzzers (tests/app/test_fuzz*.py)
 	FUZZ_EXAMPLES=1500 $(PARALLEL) tests/app/test_fuzz.py tests/app/test_fuzz_history.py
 
 fuzz-corpus:  ## record the commands the tests send, as the seeds the bus fuzzer mutates
@@ -68,13 +67,15 @@ fuzz-corpus:  ## record the commands the tests send, as the seeds the bus fuzzer
 	uv run python tests/app/fuzz_corpus.py tests/app/fuzz_corpus.raw.jsonl tests/app/fuzz_corpus.jsonl
 	rm -f tests/app/fuzz_corpus.raw.jsonl
 
-check: lint types test-all  ## everything, contrib and prototypes too: before touching the harness or a prototype
+check: lint rust-check qa-test  ## full zero-pytest check for active Rust DAW, /daw/chat, and QA harness
 
-test:  ## the supported parts: offline, no Live (in parallel, then the timed tests alone)
+test: rust-check qa-test  ## zero-pytest tests: Rust workspace (zpkt-daw/) + QA harness stdlib unittest
+
+test-legacy-python:  ## legacy Python pytest suite (offline, no Live)
 	$(PARALLEL) $(addprefix --ignore=,$(TIMED))
 	uv run --all-extras pytest -q -p no:cacheprovider $(TIMED)
 
-test-all: test  ## contrib and prototypes too
+test-legacy-all: test-legacy-python  ## legacy Python pytest suite including contrib and prototypes
 	cd contrib/harness && uv run --extra dev pytest -q -p no:cacheprovider
 	uv run --all-extras pytest -q -p no:cacheprovider contrib/arranger/tests
 	uv run --all-extras pytest -q -p no:cacheprovider contrib/mixdesk/tests
