@@ -307,7 +307,7 @@
       const texts = r.texts.map((w, n) => make("p", { textContent: w, className: r.all ? "" : "clip", hidden: !r.all && n >= FEW }));
       const el = make("section", { className: "ans" + (r.going ? " thinks" : "") + (r.bad ? " bad" : ""), ariaLabel: `${nameOf(r.by)} says` },
         make("div", { className: "who" }, letter(r.by), make("b", { textContent: nameOf(r.by) }), make("span", { textContent: r.state }), make("small", { textContent: r.took }),
-          r.going && t.id ? button("Stop", () => ChatApi.stop(S.song.name, t.id, r.by).catch(e => say(e.message, true)), { ariaLabel: `Stop ${nameOf(r.by)}` }) : null), ...texts, more);
+          r.going && t.id && r.by !== "zpkt" ? button("Stop", () => ChatApi.stop(S.song.name, t.id, r.by).catch(e => say(e.message, true)), { ariaLabel: `Stop ${nameOf(r.by)}` }) : null), ...texts, more);
       el.dataset.by = r.by;
       requestAnimationFrame(() => { if (!r.all) more.hidden = !texts.some(e => e.hidden || e.scrollHeight > e.clientHeight + 2); });
       return el;
@@ -443,17 +443,21 @@
   const tells = text => { $("vsays").textContent = text; };
   function still(on) { $("versions").querySelectorAll("#vsave button, #vlist button").forEach(b => { b.disabled = on; }); }
   async function shelf() {
-    const all = await ChatApi.versions(S.song.name);
+    const of = S.song?.name; if (!of) return;
+    const all = await ChatApi.versions(of);
+    if (S.song?.name !== of) return;
     $("vlist").replaceChildren(...all.map(v => make("li", {}, make("div", {}, make("b", { textContent: called(v) }), make("small", { textContent: `${when(v.saved)}, ${v.edits} edit${v.edits === 1 ? "" : "s"}` })),
-      v.now ? make("small", { textContent: "In the song now" }) : button("Open", () => put(v), { ariaLabel: `Open ${called(v)}` }))));
+      v.now ? make("small", { textContent: "In the song now" }) : button("Open", () => put(v, of), { ariaLabel: `Open ${called(v)}` }))));
     if (!all.length) tells("None yet. A version keeps the song's settings, so it is small.");
   }
   async function sheet(work) {   // one thing at a time, and what goes wrong is said here
     still(true); try { await work(); } catch (e) { tells(e.message); } still(false);
   }
-  const put = v => sheet(async () => {
-    tells(`Opening ${called(v)}`); const got = await ChatApi.putBack(S.song.name, v.n);
-    $("versions").close(); await begin(S.song.name);
+  const put = (v, of) => sheet(async () => {
+    if (S.song?.name !== of) return $("versions").close();
+    tells(`Opening ${called(v)}`); const got = await ChatApi.putBack(of, v.n);
+    if (S.song?.name !== of) return;
+    $("versions").close(); await begin(of);
     say([`Opened ${called(v)}.`, got.saved && `The song from before is saved as "${called(got.saved)}".`, ...got.notes.map(n => `${n}.`)].filter(Boolean).join(" "));
   });
   $("shelf").onclick = () => { if (!S.song) return; tells(""); $("vlist").replaceChildren(); $("versions").showModal(); $("versions").focus(); sheet(async () => { await shelf(); if (S.busy) tells("A message is worked on. Saving and opening wait for it."); else if (S.going) tells("A message is worked on. Opening a version puts its answer aside."); }); };
@@ -465,10 +469,15 @@
   $("versions").onclick = e => { if (e.target === $("versions")) $("versions").close(); };   // a tap beside it
 
   // ---- a song
+  let opening = 0;
   async function begin(name) {
+    const mine = ++opening;
+    if ($("versions").open) $("versions").close();
     Player.stop(); Object.assign(S, { takes: [], turns: [], open: null, about: null, busy: false, going: 0, line: Promise.resolve(), listened: false }); $("list").replaceChildren();
     try {
-      const got = await ChatApi.open(name); S.song = got.song; S.on = got.on; S.models = got.models || null; pills(); if (typeof Whole !== "undefined") Whole.open(got.song); $("about").textContent = `${+got.song.tempo.toFixed(2)} bpm`;
+      const got = await ChatApi.open(name);
+      if (mine !== opening) return;
+      S.song = got.song; S.on = got.on; S.models = got.models || null; pills(); if (typeof Whole !== "undefined") Whole.open(got.song); $("about").textContent = `${+got.song.tempo.toFixed(2)} bpm`;
       try { localStorage.setItem("zpkt.chat.song", name); } catch { /* it opens the newest one then */ }
       const takes = got.takes.filter(t => t.keys.length).map(taken), song = blank(), last = takes.at(-1);
       song.start = last?.bars.length ? around(last.bars[0]) : 1;
