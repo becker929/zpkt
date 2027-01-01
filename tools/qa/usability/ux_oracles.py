@@ -301,8 +301,10 @@ DOM_AUDIT_PROBE_JS = r"""(() => {
         if (ctx) {
           const data = ctx.getImageData(0, 0, w, h).data;
           let count = 0;
+          let sampled = 0;
           const seen = new Set();
-          for (let i = 0; i < data.length; i += 16) {
+          for (let i = 0; i < data.length; i += 12) {
+            sampled += 1;
             const a = data[i + 3];
             if (a > 0) {
               count += 1;
@@ -313,6 +315,7 @@ DOM_AUDIT_PROBE_JS = r"""(() => {
           }
           nonEmpty = count;
           uniqueColors = seen.size;
+          c.__zpktSampled = sampled;
         }
       } else {
         nonEmpty = 0;
@@ -324,9 +327,176 @@ DOM_AUDIT_PROBE_JS = r"""(() => {
       pixel_width: c.width || 0,
       pixel_height: c.height || 0,
       non_empty_samples: nonEmpty,
+      total_samples: c.__zpktSampled || 0,
       unique_colors: uniqueColors,
     });
   }
+
+  const hidden_canvases = [];
+  for (const c of document.querySelectorAll(".wave canvas, #tlrows canvas, #tlclip canvas")) {
+    const parentBox = c.closest(".wave, #tlrows, #tlclip");
+    if (!parentBox || isHiddenOrInert(parentBox)) continue;
+    const pr = parentBox.getBoundingClientRect();
+    if (pr.width < 20 || pr.height < 12) continue;
+    const cs = getComputedStyle(c);
+    const r = c.getBoundingClientRect();
+    const invisible = cs.display === "none" || cs.visibility === "hidden" || effectiveOpacity(c) < 0.05;
+    const zeroSize = r.width < 2 || r.height < 2 || (c.width || 0) === 0 || (c.height || 0) === 0;
+    if (invisible || zeroSize) {
+      hidden_canvases.push({
+        selector: describeEl(c),
+        container: describeEl(parentBox),
+        invisible,
+        zero_size: zeroSize,
+        rect: roundRect(r),
+        pixel_width: c.width || 0,
+        pixel_height: c.height || 0,
+      });
+    }
+  }
+
+  const select_truncations = [];
+  try {
+    const measureCanvas = document.createElement("canvas");
+    const mctx = measureCanvas.getContext("2d");
+    if (mctx) {
+      for (const sel of document.querySelectorAll("select")) {
+        if (isHiddenOrInert(sel)) continue;
+        const r = sel.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        const opt = sel.options && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
+        const label = (opt ? opt.textContent : sel.value || "").trim();
+        if (!label) continue;
+        const cs = getComputedStyle(sel);
+        mctx.font = `${cs.fontWeight || "400"} ${cs.fontSize || "14px"} ${cs.fontFamily || "sans-serif"}`;
+        const textW = Math.round(mctx.measureText(label).width * 100) / 100;
+        const availW = Math.round(Math.max(0, sel.clientWidth - 18) * 100) / 100;
+        if (textW > availW + 4) {
+          select_truncations.push({
+            selector: describeEl(sel),
+            text: label.slice(0, 80),
+            text_width: textW,
+            available_width: availW,
+            client_width: Math.round(sel.clientWidth * 100) / 100,
+          });
+        }
+      }
+    }
+  } catch (_) {}
+
+  const occlusions = [];
+  for (const modal of document.querySelectorAll("dialog[open], #tlclip:not([hidden])")) {
+    if (isHiddenOrInert(modal)) continue;
+    const mr = modal.getBoundingClientRect();
+    if (mr.width < 20 || mr.height < 20) continue;
+    const pts = [];
+    // Sample modal center and interactive controls inside the modal
+    pts.push({ x: mr.left + mr.width * 0.5, y: mr.top + mr.height * 0.5, label: describeEl(modal) });
+    pts.push({ x: mr.left + mr.width * 0.5, y: Math.min(vh - 4, mr.bottom - 16), label: describeEl(modal) + " (bottom)" });
+    for (const ctrl of modal.querySelectorAll("button, input, select, h2, h3, p")) {
+      if (isHiddenOrInert(ctrl)) continue;
+      const cr = ctrl.getBoundingClientRect();
+      if (cr.width < 4 || cr.height < 4) continue;
+      pts.push({ x: cr.left + cr.width * 0.5, y: cr.top + cr.height * 0.5, label: describeEl(ctrl) });
+    }
+    const seenOcc = new Set();
+    for (const pt of pts.slice(0, 12)) {
+      if (pt.x < 1 || pt.x >= vw - 1 || pt.y < 1 || pt.y >= vh - 1) continue;
+      const stack = document.elementsFromPoint ? document.elementsFromPoint(pt.x, pt.y) : [document.elementFromPoint(pt.x, pt.y)];
+      const top = stack && stack[0];
+      if (!top || top === modal || modal.contains(top) || top === document.documentElement || top === document.body) continue;
+      const tcs = getComputedStyle(top);
+      const occSel = describeEl(top);
+      if (seenOcc.has(occSel)) continue;
+      seenOcc.add(occSel);
+      occlusions.push({
+        target: pt.label,
+        modal: describeEl(modal),
+        occluder: occSel,
+        occluder_position: tcs.position,
+        occluder_z: tcs.zIndex,
+        point: { x: Math.round(pt.x), y: Math.round(pt.y) },
+      });
+    }
+    // Also detect high-z-index fixed overlays (e.g. virtual keyboard / runaway playhead) colliding with open modals
+    for (const fixedEl of document.querySelectorAll("body *")) {
+      if (fixedEl === modal || modal.contains(fixedEl) || fixedEl.contains(modal) || isHiddenOrInert(fixedEl)) continue;
+      const fcs = getComputedStyle(fixedEl);
+      if (fcs.position !== "fixed") continue;
+      const fz = parseInt(fcs.zIndex || "0", 10) || 0;
+      if (fz < 1000) continue;
+      const fr = fixedEl.getBoundingClientRect();
+      const ow = Math.min(mr.right, fr.right) - Math.max(mr.left, fr.left);
+      const oh = Math.min(mr.bottom, fr.bottom) - Math.max(mr.top, fr.top);
+      if (ow >= 4 && oh >= 4) {
+        const occSel = describeEl(fixedEl);
+        if (!seenOcc.has(occSel)) {
+          seenOcc.add(occSel);
+          occlusions.push({
+            target: describeEl(modal),
+            modal: describeEl(modal),
+            occluder: occSel,
+            occluder_position: fcs.position,
+            occluder_z: fcs.zIndex,
+            overlap_px: [Math.round(ow), Math.round(oh)],
+          });
+        }
+      }
+    }
+  }
+
+  // State coherence & ARIA sync probes
+  const bodyEl = document.body;
+  const hdrEl = document.querySelector("header");
+  const ftrEl = document.querySelector("footer");
+  const tabWhole = document.getElementById("tab-whole");
+  const tabChat = document.getElementById("tab-chat");
+  const paneWhole = document.getElementById("whole");
+  const paneChat = document.getElementById("chat");
+  const selectedWhole = tabWhole?.getAttribute("aria-selected") === "true";
+  const selectedChat = tabChat?.getAttribute("aria-selected") === "true";
+  const paneWholeVisible = !!(paneWhole && !isHiddenOrInert(paneWhole));
+  const paneChatVisible = !!(paneChat && !isHiddenOrInert(paneChat));
+  const tabPaneMismatch = (selectedWhole && (!paneWholeVisible || paneChatVisible))
+    || (selectedChat && (!paneChatVisible || paneWholeVisible));
+
+  const refBtn = document.getElementById("ref-btn");
+  const refDlg = document.getElementById("reference");
+  const refInfo = document.getElementById("rinfo");
+  const refSays = (document.getElementById("rsays")?.textContent || "").toLowerCase();
+  const refBadgeMismatch = !!(
+    refBtn && refBtn.classList.contains("on")
+    && refDlg && refDlg.open
+    && refInfo && refInfo.hidden
+    && refSays.includes("no reference")
+  );
+
+  const doubleActiveKeys = [];
+  for (const keysBox of document.querySelectorAll(".take .keys")) {
+    if (isHiddenOrInert(keysBox)) continue;
+    const pressed = [...keysBox.querySelectorAll('.key[aria-pressed="true"]')].filter((k) => !isHiddenOrInert(k));
+    if (pressed.length > 1) {
+      doubleActiveKeys.push({
+        selector: describeEl(keysBox),
+        pressed_count: pressed.length,
+        labels: pressed.map((k) => (k.textContent || "").trim().slice(0, 30)),
+      });
+    }
+  }
+
+  const coherence = {
+    body_bg: bodyEl ? resolveBackground(bodyEl) : "",
+    header_bg: hdrEl && !isHiddenOrInert(hdrEl) ? resolveBackground(hdrEl) : "",
+    footer_bg: ftrEl && !isHiddenOrInert(ftrEl) ? resolveBackground(ftrEl) : "",
+    dark_theme: docEl.getAttribute("data-theme") === "dark"
+      || (!docEl.getAttribute("data-theme") && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches),
+    tab_pane_mismatch: tabPaneMismatch,
+    active_tab: selectedWhole ? "song" : "chat",
+    pane_whole_visible: paneWholeVisible,
+    pane_chat_visible: paneChatVisible,
+    ref_badge_mismatch: refBadgeMismatch,
+    double_active_keys: doubleActiveKeys,
+  };
 
   const spinners = [...document.querySelectorAll('.thinks, .busy, .waits, [aria-busy="true"]')]
     .filter((el) => !isHiddenOrInert(el))
@@ -358,7 +528,11 @@ DOM_AUDIT_PROBE_JS = r"""(() => {
     interactive,
     overflow_elements,
     text_elements: text_elements.slice(0, 120),
+    select_truncations,
     canvases,
+    hidden_canvases,
+    occlusions,
+    coherence,
     spinners,
     body_works: document.body ? document.body.classList.contains("works") : false,
     open_modals: openModals,
@@ -780,6 +954,156 @@ def evaluate_text_readability(
                 )
             )
 
+    for sel in snapshot.get("select_truncations") or []:
+        selector = str(sel.get("selector") or "select")
+        text = str(sel.get("text") or "")
+        tw = float(sel.get("text_width", 0.0))
+        aw = float(sel.get("available_width", 0.0))
+        if tw > aw + 4.0:
+            findings.append(
+                OracleFinding(
+                    oracle="text_truncation",
+                    severity="high" if tw - aw >= 30.0 else "medium",
+                    selector=selector,
+                    message=f"Select label in {selector} ({text[:32]!r}) is truncated ({tw:.0f}px > {aw:.0f}px available)",
+                    details={"text_width": tw, "available_width": aw, "text": text[:60]},
+                )
+            )
+
+    return findings
+
+
+def evaluate_canvases(snapshot: dict[str, Any]) -> list[OracleFinding]:
+    """Flag visible blank canvases and hidden/zero-dimension canvases inside active waveform/timeline slots."""
+    findings: list[OracleFinding] = []
+    for c in snapshot.get("canvases") or []:
+        rect = c.get("rect") or {}
+        w = float(rect.get("width", 0.0))
+        h = float(rect.get("height", 0.0))
+        non_empty = int(c.get("non_empty_samples", -1))
+        total_samples = int(c.get("total_samples", 0))
+        unique_colors = int(c.get("unique_colors", 0))
+        selector = str(c.get("selector") or "canvas")
+        is_solid_flat = total_samples > 0 and non_empty >= int(total_samples * 0.98) and unique_colors <= 1
+        if w >= 40.0 and h >= 20.0 and (non_empty == 0 or is_solid_flat):
+            findings.append(
+                OracleFinding(
+                    oracle="blank_canvas",
+                    severity="high",
+                    selector=selector,
+                    message=f"Canvas {selector} ({w:.0f}x{h:.0f}px) rendered blank ({non_empty} non-empty samples, {unique_colors} colors)",
+                    details={"rect": rect, "non_empty_samples": non_empty, "unique_colors": unique_colors},
+                )
+            )
+    for hc in snapshot.get("hidden_canvases") or []:
+        selector = str(hc.get("selector") or "canvas")
+        container = str(hc.get("container") or "")
+        reason = "invisible" if hc.get("invisible") else "zero-dimension"
+        findings.append(
+            OracleFinding(
+                oracle="blank_canvas",
+                severity="high",
+                selector=selector,
+                message=f"Canvas {selector} inside visible {container} is {reason}",
+                details=dict(hc),
+            )
+        )
+    return findings
+
+
+def evaluate_state_coherence(snapshot: dict[str, Any]) -> list[OracleFinding]:
+    """Detect theme leaks, tab/pane ARIA desync, reference badge contradictions, and double-active A/B keys."""
+    coh = snapshot.get("coherence") or {}
+    if not coh:
+        return []
+    findings: list[OracleFinding] = []
+
+    if coh.get("tab_pane_mismatch"):
+        findings.append(
+            OracleFinding(
+                oracle="stale_state",
+                severity="critical",
+                selector="#tabs",
+                message=(
+                    f"Active tab ({coh.get('active_tab')}) contradicts visible pane "
+                    f"(chat_visible={coh.get('pane_chat_visible')}, song_visible={coh.get('pane_whole_visible')})"
+                ),
+                details={
+                    "active_tab": coh.get("active_tab"),
+                    "pane_chat_visible": coh.get("pane_chat_visible"),
+                    "pane_whole_visible": coh.get("pane_whole_visible"),
+                },
+            )
+        )
+
+    if coh.get("ref_badge_mismatch"):
+        findings.append(
+            OracleFinding(
+                oracle="stale_state",
+                severity="high",
+                selector="#ref-btn",
+                message="Reference header badge is marked active (.on) while the open Reference dialog reports no reference attached",
+                details={"ref_badge_mismatch": True},
+            )
+        )
+
+    for dup in coh.get("double_active_keys") or []:
+        findings.append(
+            OracleFinding(
+                oracle="stale_state",
+                severity="high",
+                selector=str(dup.get("selector") or ".keys"),
+                message=f"Multiple A/B keys ({dup.get('pressed_count')}) are simultaneously marked active (aria-pressed=true)",
+                details=dict(dup),
+            )
+        )
+
+    body_bg = parse_rgba(str(coh.get("body_bg") or ""))
+    if body_bg is not None:
+        body_lum = relative_luminance((body_bg[0], body_bg[1], body_bg[2]))
+        if body_lum < 0.15:
+            for chrome_name, key in (("header", "header_bg"), ("footer", "footer_bg")):
+                c_bg = parse_rgba(str(coh.get(key) or ""))
+                if c_bg is not None:
+                    c_lum = relative_luminance((c_bg[0], c_bg[1], c_bg[2]))
+                    if c_lum > 0.70:
+                        findings.append(
+                            OracleFinding(
+                                oracle="stale_state",
+                                severity="high",
+                                selector=chrome_name,
+                                message=(
+                                    f"Partial dark-mode leak: {chrome_name} has bright background "
+                                    f"(luminance={c_lum:.2f}) while page body is dark (luminance={body_lum:.2f})"
+                                ),
+                                details={"chrome": chrome_name, "chrome_luminance": round(c_lum, 3), "body_luminance": round(body_lum, 3)},
+                            )
+                        )
+    return findings
+
+
+def evaluate_stacking_occlusion(snapshot: dict[str, Any]) -> list[OracleFinding]:
+    """Flag open dialogs/popovers occluded by foreign fixed overlays or z-index collisions."""
+    findings: list[OracleFinding] = []
+    seen: set[tuple[str, str]] = set()
+    for occ in snapshot.get("occlusions") or []:
+        modal = str(occ.get("modal") or "dialog")
+        occluder = str(occ.get("occluder") or "overlay")
+        key = (modal, occluder)
+        if key in seen:
+            continue
+        seen.add(key)
+        is_dialog = modal.startswith("dialog")
+        oracle = "modal_collision" if is_dialog else "broken_zindex_or_clip"
+        findings.append(
+            OracleFinding(
+                oracle=oracle,
+                severity="critical",
+                selector=f"{occluder} -> {modal}",
+                message=f"Open surface {modal} is occluded at {occ.get('target')} by {occluder} (pos={occ.get('occluder_position')}, z={occ.get('occluder_z')})",
+                details=dict(occ),
+            )
+        )
     return findings
 
 
@@ -847,6 +1171,9 @@ def evaluate_dom_audit(
     findings.extend(evaluate_horizontal_overflow(snapshot, cfg))
     findings.extend(evaluate_element_overlaps(snapshot, cfg))
     findings.extend(evaluate_text_readability(snapshot, cfg))
+    findings.extend(evaluate_canvases(snapshot))
+    findings.extend(evaluate_state_coherence(snapshot))
+    findings.extend(evaluate_stacking_occlusion(snapshot))
     findings.extend(evaluate_performance_jank(metrics, cfg))
     if extra_findings:
         seen = {(f.oracle, f.selector) for f in findings}

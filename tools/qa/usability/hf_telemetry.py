@@ -754,12 +754,15 @@ def _evaluate_stuck_playhead(
     hidden = bool(ph.get("hidden", False)) or (ph.get("exists") is False)
     out_of_bounds = bool(ph.get("out_of_bounds", False))
     displacement = float(ph.get("displacement_px", 0.0))
+    positions = ph.get("positions_x") or []
+    tail_disp = (max(positions[1:]) - min(positions[1:])) if len(positions) >= 6 else displacement
+    effective_disp = min(displacement, float(tail_disp))
     sample_count = int(ph.get("sample_count", 0))
     frozen = (
         is_playing
         and not hidden
         and not out_of_bounds
-        and (displacement < cfg.playhead_min_displacement_px)
+        and (effective_disp < cfg.playhead_min_displacement_px)
         and (sample_count >= 2 or "displacement_px" in ph)
     )
 

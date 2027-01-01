@@ -90,13 +90,13 @@ def _css_inject(css_text: str) -> str:
 
 
 def _ensure_take_card_js() -> str:
-    """Helper JS fragment ensuring a realistic .take card exists in #list when a song has no history yet."""
+    """Helper JS fragment ensuring a realistic .take card with A/B keys and keep bar exists in #list."""
     return (
-        'if (!document.querySelector("#list .take")) {'
+        'if (!document.querySelector("#list .take .keys .key")) {'
         'const list = document.getElementById("list");'
         "if (list) {"
         'const card = document.createElement("article");'
-        'card.className = "take";'
+        'card.className = "take qa-synth";'
         "card.innerHTML = `"
         '<div class="what"><div>Tighter kick transient on bars 1-4</div><small>1.2s</small></div>'
         '<div class="place">'
@@ -112,6 +112,7 @@ def _ensure_take_card_js() -> str:
         '<div class="why"><input type="text" placeholder="Why this one?"><button type="button">Note</button></div>'
         "`;"
         "list.appendChild(card);"
+        'card.scrollIntoView({block: "end"});'
         'const c = card.querySelector(".wave canvas");'
         'if (c) { const ctx = c.getContext("2d"); ctx.fillStyle = "#444"; for (let x = 2; x < 318; x += 4) { const h = 10 + ((x * 17) % 44); ctx.fillRect(x, (68 - h) / 2, 2, h); } }'
         "}"
@@ -434,7 +435,7 @@ JANK_SCENARIOS: tuple[Scenario, ...] = (
         expected_description="Chat composer Send button shrunk to 26x26px, making thumb submission error-prone.",
         severity="critical",
         inject_js=_css_inject(
-            "#send{width:26px!important;height:26px!important;min-width:0!important;min-height:0!important;}"
+            "#send, #to .to.first{width:26px!important;height:26px!important;flex:none!important;min-width:0!important;min-height:0!important;}"
         ),
     ),
     Scenario(
@@ -593,7 +594,9 @@ JANK_SCENARIOS: tuple[Scenario, ...] = (
         state="idle",
         expected_description="Send button overlaps the right side of the chat textarea input.",
         severity="high",
-        inject_js=_css_inject("#send{margin-left:-36px!important;position:relative;z-index:3;}"),
+        inject_js=_css_inject(
+            "#send{margin-left:-36px!important;position:relative;z-index:3;}#to .to:nth-child(2){margin-left:-36px!important;position:relative;z-index:3;}"
+        ),
     ),
     Scenario(
         id="jank_overlap_tabs",
@@ -1101,7 +1104,7 @@ JANK_SCENARIOS: tuple[Scenario, ...] = (
         severity="critical",
         inject_js="(() => {"
         + _ensure_take_card_js()
-        + 'setTimeout(() => {const l=document.getElementById("list");if(l){const n=document.createElement("div");n.className="doubt";n.style.cssText="min-height:180px;background:var(--panel);";n.innerHTML="<p>Loudness report ready for review.</p>";l.prepend(n);}}, 30);return true;})()',
+        + 'setTimeout(() => {const l=document.getElementById("list");if(l){const n=document.createElement("div");n.className="doubt";n.style.cssText="min-height:180px;background:var(--panel);";n.innerHTML="<p>Loudness report ready for review.</p>";l.appendChild(n);}}, 30);return true;})()',
     ),
     Scenario(
         id="jank_cls_again_banner_pop",
@@ -1312,7 +1315,7 @@ JANK_SCENARIOS: tuple[Scenario, ...] = (
         state="clip_dialog",
         expected_description="Timeline playhead bar renders on top of the open clip dialog text with a thick bar.",
         severity="medium",
-        inject_js='(() => {const d=document.getElementById("tlclip");if(d){d.hidden=false;if(!d.innerHTML.trim())d.innerHTML="<h3>Bass 1</h3><p>Bars 1 to 4</p>";}const h=document.getElementById("tlhead");if(h){h.style.cssText="position:fixed;top:0;bottom:0;left:140px;width:14px;background:var(--bad);z-index:9999;";}return true;})()',
+        inject_js='(() => {const d=document.getElementById("tlclip");if(d){d.hidden=false;if(!d.innerHTML.trim())d.innerHTML="<h3>Bass 1</h3><p>Bars 1 to 4</p>";}const h=document.getElementById("tlhead");if(h){h.hidden=false;h.style.cssText="display:block!important;position:fixed;top:0;bottom:0;left:140px;width:14px;background:var(--bad);z-index:9999;";}return true;})()',
     ),
     Scenario(
         id="jank_clip_dark_mode_dialog_squeezed",

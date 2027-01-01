@@ -198,13 +198,21 @@ def summarize_packet_telemetry(dom_audit: dict[str, Any], metrics: dict[str, Any
         "small_tap_targets_under_44px": small_targets,
         "overflow_elements": (snap.get("overflow_elements") or [])[:10],
         "truncated_texts": truncated_texts,
+        "select_truncations": (snap.get("select_truncations") or [])[:6],
         "low_opacity_or_same_color_texts": low_opacity_texts,
         "canvases": (snap.get("canvases") or [])[:8],
+        "hidden_canvases": (snap.get("hidden_canvases") or [])[:6],
+        "occlusions": (snap.get("occlusions") or [])[:6],
+        "coherence": snap.get("coherence") or {},
         "active_spinners": (snap.get("spinners") or [])[:8],
         "body_works": bool(snap.get("body_works")),
         "open_modals": snap.get("open_modals") or [],
         "playhead": snap.get("playhead"),
         "player": snap.get("player"),
+        "oracle_findings": [
+            {"oracle": f.get("oracle"), "severity": f.get("severity"), "selector": f.get("selector"), "message": f.get("message")}
+            for f in ((dom_audit.get("oracle_audit") or {}).get("findings") or [])
+        ][:12],
         "performance": {
             "longtasks": (perf.get("longtasks") or [])[:10],
             "cls": perf.get("cls", 0.0),
