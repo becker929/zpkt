@@ -34,7 +34,7 @@ const ChatApi = (() => {
     setReference: (song, path) => ask("/reference", { song, path }),
     clearReference: song => ask("/reference", { song, clear: true }),
     options: () => ask("/options"),
-    setOptions: cascade_smart_slow => ask("/options", { cascade_smart_slow }),
+    setOptions: patch => ask("/options", typeof patch === "boolean" ? { cascade_smart_slow: patch } : patch),
     aliases: song => ask(`/aliases?song=${encodeURIComponent(song || "")}`),
     addAlias: (song, scope, alias, target) => ask("/aliases", { song: song || "", scope, alias, target }),
     removeAlias: (song, scope, alias) => ask("/aliases", { song: song || "", scope, alias, remove: true }),

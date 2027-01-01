@@ -85,7 +85,11 @@
     <h3 class="osec">Intelligence cascade</h3>
     <label class="otog" for="opt-smart-slow">
       <input type="checkbox" id="opt-smart-slow">
-      <span><b>Cascade all the way to Smart &amp; Slow</b><small id="opt-chain">LFM3 → DeepSeek → Claude</small></span>
+      <span><b>Cascade all the way to Smart &amp; Slow</b><small id="opt-chain">Cascade: LFM3 → DeepSeek → Claude</small></span>
+    </label>
+    <label class="otog" for="opt-ask-all">
+      <input type="checkbox" id="opt-ask-all">
+      <span><b>Ask all enabled tiers at once</b><small id="opt-all-note">Overrides negative pass signals and triggers every enabled tier simultaneously.</small></span>
     </label>
     <p id="osays" class="ssays" role="status"></p>
   </section>

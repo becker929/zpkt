@@ -114,7 +114,7 @@ fn build_test_rig(tag: &str) -> (Scratch, PathBuf, PathBuf, PathBuf, PathBuf) {
     std::fs::write(
         &rig_path,
         format!(
-            "data_dir = \"{}\"\nprojects_dir = \"{}\"\ndaw_chat = true\ndaw_chat_key = \"{}\"\n",
+            "data_dir = \"{}\"\nprojects_dir = \"{}\"\ndaw_chat = true\ndaw_chat_key = \"{}\"\ndaw_chat_claude = \"claude-sonnet-4-6\"\n",
             data.display(),
             projects.display(),
             key.display()
@@ -271,23 +271,38 @@ fn chat_http_page_auth_versions_delete_time_and_undo() {
     assert!(page.body.contains("id=\"opts-btn\""));
     assert!(page.body.contains("id=\"options\""));
     assert!(page.body.contains("id=\"opt-smart-slow\""));
+    assert!(page.body.contains("id=\"opt-ask-all\""));
     assert!(page.body.contains("id=\"aform\""));
     assert!(page.body.contains("id=\"alist\""));
     let opened_j = opened.json();
     assert_eq!(opened_j["options"]["cascade_smart_slow"], false);
+    assert_eq!(opened_j["options"]["ask_all_tiers"], false);
     assert!(opened_j["models"].as_array().unwrap().iter().any(|m| m["key"] == "smart" && m["name"] == "Smart & Slow"));
 
-    // 10. GET/POST /daw/chat/options persists live and reflects in /open
+    // 10. GET/POST /daw/chat/options persists live (patching one key preserves the other) and reflects in /open
     let opt0 = http(port, "GET", "/daw/chat/options", Some(&cookie), None);
     assert_eq!(opt0.status, 200);
     assert_eq!(opt0.json()["cascade_smart_slow"], false);
+    assert_eq!(opt0.json()["ask_all_tiers"], false);
     let opt1 = http(port, "POST", "/daw/chat/options", Some(&cookie), Some(&json!({"cascade_smart_slow": true})));
     assert_eq!(opt1.status, 200, "POST /options failed: {}", opt1.body);
     assert_eq!(opt1.json()["cascade_smart_slow"], true);
+    assert_eq!(opt1.json()["ask_all_tiers"], false);
+    let opt2 = http(port, "POST", "/daw/chat/options", Some(&cookie), Some(&json!({"ask_all_tiers": true})));
+    assert_eq!(opt2.status, 200, "POST /options ask_all_tiers failed: {}", opt2.body);
+    assert_eq!(opt2.json()["cascade_smart_slow"], true, "patching ask_all_tiers must preserve cascade_smart_slow");
+    assert_eq!(opt2.json()["ask_all_tiers"], true);
     let opt_read = http(port, "GET", "/daw/chat/options", Some(&cookie), None).json();
     assert_eq!(opt_read["cascade_smart_slow"], true);
+    assert_eq!(opt_read["ask_all_tiers"], true);
     let opened2 = http(port, "POST", "/daw/chat/open", Some(&cookie), Some(&json!({"song": "demo"}))).json();
     assert_eq!(opened2["options"]["cascade_smart_slow"], true);
+    assert_eq!(opened2["options"]["ask_all_tiers"], true);
+    // Reset ask_all_tiers before deterministic alias/solo checks below, then test fan-out at step 13
+    let opt3 = http(port, "POST", "/daw/chat/options", Some(&cookie), Some(&json!({"ask_all_tiers": false})));
+    assert_eq!(opt3.status, 200);
+    assert_eq!(opt3.json()["cascade_smart_slow"], true);
+    assert_eq!(opt3.json()["ask_all_tiers"], false);
 
     // 11. GET/POST /daw/chat/aliases (global + song override + delete) + ontology table
     let al0 = http(port, "GET", "/daw/chat/aliases?song=demo", Some(&cookie), None);
@@ -372,4 +387,62 @@ fn chat_http_page_auth_versions_delete_time_and_undo() {
     );
     assert_eq!(al_del.status, 200);
     assert!(al_del.json()["song"].get("lowend").is_none());
+
+    // 13. ask_all_tiers = true: deterministic local commands stay single-job, while model prompts fan out simultaneously
+    let opt_all = http(port, "POST", "/daw/chat/options", Some(&cookie), Some(&json!({"ask_all_tiers": true})));
+    assert_eq!(opt_all.status, 200);
+    let local_all = http(
+        port,
+        "POST",
+        "/daw/chat/send",
+        Some(&cookie),
+        Some(&json!({"song": "demo", "to": "deepseek", "text": "show aliases", "key": "tap-all-local", "here": {}})),
+    );
+    assert_eq!(local_all.status, 200);
+    assert_eq!(
+        local_all.json()["jobs"].as_array().unwrap().len(),
+        1,
+        "deterministic local command must not fan out: {}",
+        local_all.body
+    );
+    let _ = poll_job(port, &cookie, local_all.json()["job"].as_i64().unwrap());
+
+    // A real model prompt fans out to all enabled tiers (DeepSeek + Claude + SmartSlow in test rig, where Lfm3 isn't configured)
+    let fanout = http(
+        port,
+        "POST",
+        "/daw/chat/send",
+        Some(&cookie),
+        Some(
+            &json!({"song": "demo", "to": "deepseek", "text": "make the bass punchier", "key": "tap-all-fan", "here": {}}),
+        ),
+    );
+    assert_eq!(fanout.status, 200, "fanout send failed: {}", fanout.body);
+    let fan_j = fanout.json();
+    let fan_jobs = fan_j["jobs"].as_array().expect("jobs array");
+    let fan_tos: Vec<&str> = fan_jobs.iter().filter_map(|j| j["to"].as_str()).collect();
+    assert_eq!(fan_tos, vec!["deepseek", "claude", "smart"], "expected parallel fanout to all enabled tiers: {fan_j}");
+    // Idempotent retry with same tap key returns the exact same job ids without duplicating
+    let retry = http(
+        port,
+        "POST",
+        "/daw/chat/send",
+        Some(&cookie),
+        Some(
+            &json!({"song": "demo", "to": "deepseek", "text": "make the bass punchier", "key": "tap-all-fan", "here": {}}),
+        ),
+    );
+    assert_eq!(retry.status, 200);
+    assert_eq!(retry.json(), fan_j);
+    // Stop all fanned-out jobs cleanly so test teardown is fast
+    let fan_turn = fan_j["id"].as_i64().unwrap();
+    for to in ["deepseek", "claude", "smart"] {
+        let _ = http(
+            port,
+            "POST",
+            "/daw/chat/stop",
+            Some(&cookie),
+            Some(&json!({"song": "demo", "id": fan_turn, "to": to})),
+        );
+    }
 }

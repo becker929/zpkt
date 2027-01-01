@@ -66,7 +66,7 @@ use crate::sound::{Sound, cut};
 use crate::words::{self, Meaning, Said, in_plain, rows, track_of, tried};
 use crate::{Wrong, beats, called, checks, claude, ears, heard, hears, order, play, solo, standing, time, tracks};
 
-pub use pool::{ChatOptions, EVERY, Place, Who, load_options, old_of, save_options};
+pub use pool::{ChatOptions, EVERY, Place, Who, enabled_tiers, load_options, old_of, save_options};
 
 /// Earlier messages that go along.
 const BEFORE: usize = 8;

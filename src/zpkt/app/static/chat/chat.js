@@ -357,7 +357,17 @@
     if (of && t !== S.turns.at(-1)) t.box.scrollIntoView({ block: "nearest" }); else down();
     try {
       const got = await ChatApi.send(song.name, to, of ? { of: t.id } : { text }, at);
-      if (S.song === song) { t.id = got.id; t.told = ""; answers(t); box(); await hear(t, got.job, to, song); }
+      if (S.song === song) {
+        t.id = got.id; t.told = "";
+        const jobs = Array.isArray(got.jobs) && got.jobs.length ? got.jobs : [{ to, job: got.job }];
+        for (const j of jobs) {
+          if (!t.replies.some(r => r.by === j.to && r.state === "thinking")) {
+            t.replies = [...t.replies, { by: j.to, state: "thinking", said: "", failed: "", left_out: [], made: [], seconds: null }];
+          }
+        }
+        answers(t); box();
+        await Promise.all(jobs.map(j => hear(t, j.job, j.to, song).catch(e => { if (S.song === song) lost(t, j.to, e.message); })));
+      }
     } catch (e) { if (S.song === song) lost(t, to, e.message); }
     if (S.song === song) went(-1);
   }
@@ -554,9 +564,17 @@
 
   // ---- options sheet (/daw/chat/options, /daw/chat/aliases)
   function showOptions(opts) {
-    const on = !!(opts && opts.cascade_smart_slow);
-    $("opt-smart-slow").checked = on;
-    $("opt-chain").textContent = on ? "LFM3 → DeepSeek → Claude → Smart & Slow (Opus)" : "LFM3 → DeepSeek → Claude";
+    const smart = !!(opts && opts.cascade_smart_slow);
+    const all = !!(opts && opts.ask_all_tiers);
+    $("opt-smart-slow").checked = smart;
+    $("opt-ask-all").checked = all;
+    const tiers = ["LFM3", "DeepSeek", "Claude", ...(smart ? ["Smart & Slow (Opus)"] : [])];
+    $("opt-chain").textContent = all
+      ? `All at once: ${tiers.join(" + ")}`
+      : `Cascade: ${tiers.join(" → ")}`;
+    $("opt-all-note").textContent = all
+      ? `Active: every message triggers ${tiers.join(" + ")} simultaneously, overriding negative pass signals.`
+      : "Overrides negative pass signals and triggers every enabled tier simultaneously.";
   }
   function showAliases(data) {
     const ont = data?.ontology || [];
@@ -604,14 +622,29 @@
     const wanted = $("opt-smart-slow").checked;
     $("opt-smart-slow").disabled = true; $("osays").textContent = "Saving…";
     try {
-      const got = await ChatApi.setOptions(wanted);
+      const got = await ChatApi.setOptions({ cascade_smart_slow: wanted });
       showOptions(got);
-      $("osays").textContent = got.cascade_smart_slow ? "Saved: cascade reaches Smart & Slow (Opus)." : "Saved: cascade stops at Claude.";
+      $("osays").textContent = got.cascade_smart_slow ? "Saved: Smart & Slow (Opus) enabled." : "Saved: stops at Claude.";
     } catch (err) {
       $("opt-smart-slow").checked = !wanted;
-      showOptions({ cascade_smart_slow: !wanted });
+      showOptions({ cascade_smart_slow: !wanted, ask_all_tiers: $("opt-ask-all").checked });
       $("osays").textContent = err.message;
     } finally { $("opt-smart-slow").disabled = false; }
+  };
+  $("opt-ask-all").onchange = async () => {
+    const wanted = $("opt-ask-all").checked;
+    $("opt-ask-all").disabled = true; $("osays").textContent = "Saving…";
+    try {
+      const got = await ChatApi.setOptions({ ask_all_tiers: wanted });
+      showOptions(got);
+      $("osays").textContent = got.ask_all_tiers
+        ? "Saved: all enabled tiers trigger at once, overriding negative pass signals."
+        : "Saved: normal cascade order restored.";
+    } catch (err) {
+      $("opt-ask-all").checked = !wanted;
+      showOptions({ cascade_smart_slow: $("opt-smart-slow").checked, ask_all_tiers: !wanted });
+      $("osays").textContent = err.message;
+    } finally { $("opt-ask-all").disabled = false; }
   };
   $("aform").onsubmit = async e => {
     e.preventDefault();

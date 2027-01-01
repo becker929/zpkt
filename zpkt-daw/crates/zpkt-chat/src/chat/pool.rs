@@ -40,6 +40,7 @@ const OPTIONS_FILE: &str = "chat-options.json";
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ChatOptions {
     pub cascade_smart_slow: bool,
+    pub ask_all_tiers: bool,
 }
 
 /// Loads `/daw/chat` options from `<data_dir>/daw/chat-options.json`, defaulting to `false`.
@@ -51,18 +52,32 @@ pub fn load_options(rig: &Rig) -> ChatOptions {
     let Ok(val) = serde_json::from_str::<Value>(&raw) else {
         return ChatOptions::default();
     };
-    ChatOptions { cascade_smart_slow: val.get("cascade_smart_slow").and_then(Value::as_bool).unwrap_or(false) }
+    ChatOptions {
+        cascade_smart_slow: val.get("cascade_smart_slow").and_then(Value::as_bool).unwrap_or(false),
+        ask_all_tiers: val.get("ask_all_tiers").and_then(Value::as_bool).unwrap_or(false),
+    }
 }
 
 /// Persists `/daw/chat` options atomically to `<data_dir>/daw/chat-options.json`.
 pub fn save_options(rig: &Rig, opts: ChatOptions) -> Result<(), Wrong> {
     files::folder(&rig.home())?;
     let path = rig.home().join(OPTIONS_FILE);
-    let body = serde_json::to_string_pretty(&json!({"cascade_smart_slow": opts.cascade_smart_slow}))
-        .map_err(|why| Wrong::new(why.to_string()))?
+    let body = serde_json::to_string_pretty(&json!({
+        "cascade_smart_slow": opts.cascade_smart_slow,
+        "ask_all_tiers": opts.ask_all_tiers,
+    }))
+    .map_err(|why| Wrong::new(why.to_string()))?
         + "\n";
     files::put(&path, &body)?;
     Ok(())
+}
+
+/// All model tiers currently enabled and configured, in order up to the highest enabled intelligence.
+pub fn enabled_tiers(rig: &Rig, opts: ChatOptions) -> Vec<Who> {
+    EVERY
+        .into_iter()
+        .filter(|who| (*who != Who::SmartSlow || opts.cascade_smart_slow) && who.why_not(rig).is_empty())
+        .collect()
 }
 
 /// Whom the person can send a message to.
@@ -502,6 +517,15 @@ impl Chat {
             if let Some(edits) = self.by_zpkt(&mut own, &state, tell, began)? {
                 return self.told_by_zpkt(place, own, &edits, (&base, &state, &sees), tell, began);
             }
+        } else if own.typed.is_empty() && crate::ontology::parse_command(&own.message).is_none() {
+            // Ensure parallel fanned-out tiers also see expanded aliases even before place.at == 0 finishes writing.
+            let aliases = crate::ontology::load_effective(&self.rig, &self.dir);
+            let expanded = crate::ontology::expand_aliases(&own.message, &aliases);
+            if expanded != own.message {
+                let prev = std::mem::replace(&mut own.message, expanded);
+                own.typed = prev;
+            }
+            let _ = self.in_names(&mut own, &state);
         }
         {
             let mut ready = locked(&self.ready);
@@ -610,6 +634,31 @@ impl Chat {
             project.data = serde_json::from_slice(&held).map_err(|why| Wrong::new(why.to_string()))?;
         }
         Ok(project)
+    }
+
+    /// Whether `message` is handled deterministically by zpkt itself without calling any language model.
+    pub fn is_local_command(&self, message: &str) -> bool {
+        let spaced = py::spaced(message);
+        let (words, _) = minds_of(&spaced);
+        if words.is_empty() {
+            return false;
+        }
+        if crate::ontology::parse_command(words).is_some() || crate::reference::wanted(words) {
+            return true;
+        }
+        let aliases = crate::ontology::load_effective(&self.rig, &self.dir);
+        let expanded = crate::ontology::expand_aliases(words, &aliases);
+        let Ok(project) = self.load() else { return false };
+        let state = words::state(&project);
+        if heard::wanted(&expanded, &self.book.conversation()).is_some()
+            || play::wanted(&expanded, &state, &self.hears(i64::MAX)).is_some()
+            || solo::wanted(&expanded, &state)
+            || time::said(&expanded, &state).is_some()
+        {
+            return true;
+        }
+        let last = self.book.conversation().pop().unwrap_or_default();
+        py::yes(&last, "offer") && hears::yes(&expanded)
     }
 
     /// What zpkt answers without a model. None: it is a message for one. Else the edits that go with it, mostly none.
@@ -757,7 +806,9 @@ impl Chat {
             )
             .into());
         }
+        let opts = load_options(&self.rig);
         if self.rig.daw_chat_passes_on
+            && !opts.ask_all_tiers
             && (offline::needs_context_or_group(&song, &own.message)
                 || offline::needs_creative_or_open(&song, &own.message))
         {
@@ -1455,5 +1506,34 @@ pub(super) fn no_difference(edits: &[Edit], without: &[Gone], bars: Option<(i64,
         format!("it changes nothing that is heard in {}", named(bars))
     } else {
         format!("zpkt daw can't play {} yet", ears::some(&mute))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn options_roundtrip_and_enabled_tiers() {
+        let dir = std::env::temp_dir().join(format!("zpkt-pool-opts-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut rig = Rig::now().unwrap();
+        rig.data_dir = dir.clone();
+        rig.daw_chat_offline = Some("http://127.0.0.1:8081".into());
+        rig.daw_chat_claude = "claude-sonnet-4-6".into();
+        rig.daw_chat_smart = "claude-opus-4-6".into();
+
+        assert_eq!(load_options(&rig), ChatOptions::default());
+        assert_eq!(enabled_tiers(&rig, ChatOptions::default()), vec![Who::Lfm3, Who::DeepSeek, Who::Claude]);
+
+        let both = ChatOptions { cascade_smart_slow: true, ask_all_tiers: true };
+        save_options(&rig, both).unwrap();
+        assert_eq!(load_options(&rig), both);
+        assert_eq!(enabled_tiers(&rig, both), vec![Who::Lfm3, Who::DeepSeek, Who::Claude, Who::SmartSlow]);
+
+        // Without offline model configured, enabled_tiers skips Lfm3 cleanly
+        rig.daw_chat_offline = None;
+        assert_eq!(enabled_tiers(&rig, both), vec![Who::DeepSeek, Who::Claude, Who::SmartSlow]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
