@@ -691,6 +691,7 @@ impl Page {
             "/reference" => self.reference_get(song()?)?,
             "/options" => self.options_get(),
             "/aliases" => self.aliases_get(of("song"))?,
+            "/build-queue" => json!({"items": crate::build_queue::list(&self.rig)}),
             "/now" => self.song_now(song()?)?,
             "/whole" => self.whole(song()?, of("had").unwrap_or_default())?,
             _ => {
@@ -760,6 +761,13 @@ impl Page {
             }
             let told = self.options_set(cascade, ask_all)?;
             return Ok(Reply::json(200, &told));
+        }
+        if rest == "/build-queue" {
+            let id = said("id", 80)?;
+            let action = said("action", 20)?;
+            let item = crate::build_queue::set_status(&self.rig, &id, &action)?;
+            let items = crate::build_queue::list(&self.rig);
+            return Ok(Reply::json(200, &json!({"item": item, "items": items})));
         }
         if rest == "/aliases" {
             let song_name = asked.get("song").and_then(Value::as_str).unwrap_or("");
