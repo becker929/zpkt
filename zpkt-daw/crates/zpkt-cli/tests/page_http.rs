@@ -277,7 +277,10 @@ fn chat_http_page_auth_versions_delete_time_and_undo() {
     let opened_j = opened.json();
     assert_eq!(opened_j["options"]["cascade_smart_slow"], false);
     assert_eq!(opened_j["options"]["ask_all_tiers"], false);
-    assert!(opened_j["models"].as_array().unwrap().iter().any(|m| m["key"] == "smart" && m["name"] == "Smart & Slow"));
+    assert!(opened_j["models"].as_array().unwrap().iter().any(|m| m["key"] == "lightning" && m["name"] == "Lightning"));
+    assert!(opened_j["models"].as_array().unwrap().iter().any(|m| m["key"] == "superfast" && m["name"] == "Superfast"));
+    assert!(opened_j["models"].as_array().unwrap().iter().any(|m| m["key"] == "power" && m["name"] == "Power"));
+    assert!(opened_j["models"].as_array().unwrap().iter().any(|m| m["key"] == "depth" && m["name"] == "Depth"));
 
     // 10. GET/POST /daw/chat/options persists live (patching one key preserves the other) and reflects in /open
     let opt0 = http(port, "GET", "/daw/chat/options", Some(&cookie), None);
@@ -407,21 +410,21 @@ fn chat_http_page_auth_versions_delete_time_and_undo() {
     );
     let _ = poll_job(port, &cookie, local_all.json()["job"].as_i64().unwrap());
 
-    // A real model prompt fans out to all enabled tiers (DeepSeek + Claude + SmartSlow in test rig, where Lfm3 isn't configured)
+    // A real model prompt fans out to all enabled tiers (Superfast + Power + Depth in test rig, where Lightning isn't configured)
     let fanout = http(
         port,
         "POST",
         "/daw/chat/send",
         Some(&cookie),
         Some(
-            &json!({"song": "demo", "to": "deepseek", "text": "make the bass punchier", "key": "tap-all-fan", "here": {}}),
+            &json!({"song": "demo", "to": "superfast", "text": "make the bass punchier", "key": "tap-all-fan", "here": {}}),
         ),
     );
     assert_eq!(fanout.status, 200, "fanout send failed: {}", fanout.body);
     let fan_j = fanout.json();
     let fan_jobs = fan_j["jobs"].as_array().expect("jobs array");
     let fan_tos: Vec<&str> = fan_jobs.iter().filter_map(|j| j["to"].as_str()).collect();
-    assert_eq!(fan_tos, vec!["deepseek", "claude", "smart"], "expected parallel fanout to all enabled tiers: {fan_j}");
+    assert_eq!(fan_tos, vec!["superfast", "power", "depth"], "expected parallel fanout to all enabled tiers: {fan_j}");
     // Idempotent retry with same tap key returns the exact same job ids without duplicating
     let retry = http(
         port,
@@ -429,14 +432,14 @@ fn chat_http_page_auth_versions_delete_time_and_undo() {
         "/daw/chat/send",
         Some(&cookie),
         Some(
-            &json!({"song": "demo", "to": "deepseek", "text": "make the bass punchier", "key": "tap-all-fan", "here": {}}),
+            &json!({"song": "demo", "to": "superfast", "text": "make the bass punchier", "key": "tap-all-fan", "here": {}}),
         ),
     );
     assert_eq!(retry.status, 200);
     assert_eq!(retry.json(), fan_j);
     // Stop all fanned-out jobs cleanly so test teardown is fast
     let fan_turn = fan_j["id"].as_i64().unwrap();
-    for to in ["deepseek", "claude", "smart"] {
+    for to in ["superfast", "power", "depth"] {
         let _ = http(
             port,
             "POST",
