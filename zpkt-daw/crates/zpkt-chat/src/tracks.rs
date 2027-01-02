@@ -28,7 +28,7 @@ use crate::kinds::Kind;
 use crate::words::{self, rows, spread_out, track_of, tracks};
 use crate::{Wrong, checks};
 
-pub const WHOLE: [&str; 4] = ["rename", "delete", "group", "ungroup"];
+pub const WHOLE: [&str; 5] = ["add_track", "rename", "delete", "group", "ungroup"];
 
 /// Such a message is about the tracks themselves.
 fn wants() -> &'static Rx {
@@ -43,7 +43,8 @@ fn wants() -> &'static Rx {
             r"|\b{GOES}\b[^.;!?]*\b{TRACK}\b|\bempty\b[^.;!?]*\b{TRACK}\b|\b{TRACK}\b[^.;!?]*\bempty\b",
             r"|\b(?:un-?group|re-?group|group (?:up|together|them|these|those|all|the))\b",
             r"|\b(?:put|move|take|pull|drag|get|bring|dissolve|bundle|gather|collect|new)\b[^.;!?]*\b{FOLDER}\b",
-            r"|\b(?:make|create|add|need|want)\b[^.;!?]*\b(?:an?|new|into|two|three)\s+(?:\w+\s+)?{FOLDER}\b"
+            r"|\b(?:make|create|add|need|want)\b[^.;!?]*\b(?:an?|new|into|two|three)\s+(?:\w+\s+)?{FOLDER}\b",
+            r"|\b(?:add|create|make|new|insert)\b[^.;!?]*\b{TRACK}\b"
         ),
         GOES = GOES,
         TRACK = TRACK,
@@ -100,7 +101,8 @@ impl Kind for Tracks {
         let groups = project.tracks().iter().filter(|track| text(track, "kind") == "group").map(inside);
         let groups = groups.collect::<Vec<_>>().join("; ");
         format!(
-            r#"{{"do":"rename","names":{{"Track 1":"Sub","Track 2":"Lead"}}}}  another name for a track, a bus, a group or a return: the name now, and the new one. All new names of the message in one edit. Two tracks can trade their names. No two have the same name, and none has / = @ : ; or " in it. When the message leaves the names to you, call each track by what it plays, in one to three words.
+            r#"{{"do":"add_track","name":"Kick","kind":"audio"}}  adds a new track to the song. "kind" is "audio" or "midi" (defaults to "audio" for drums/vocals/samples, "midi" for synth/bass/chords/keys). No / = @ : ; or " in the name, and no duplicate names.
+{{"do":"rename","names":{{"Track 1":"Sub","Track 2":"Lead"}}}}  another name for a track, a bus, a group or a return: the name now, and the new one. All new names of the message in one edit. Two tracks can trade their names. No two have the same name, and none has / = @ : ; or " in it. When the message leaves the names to you, call each track by what it plays, in one to three words.
 {{"do":"delete","tracks":["A","B"]}}  deletes whole tracks, buses, groups or returns by name. A group goes with all that is in it. {{"do":"delete","empty":true}} deletes all that hold nothing: the program finds them. Only for "delete" or "remove" of a track as a whole. For some bars write "cut", and to silence a track "mute".
 {{"do":"group","tracks":["A","B"],"into":"Tops"}}  puts tracks into the group Tops. When there is no group of that name, it is made. "into":null takes them out of their group.
 {{"do":"ungroup","track":"Tops"}}  the group goes, and its tracks stay
@@ -117,6 +119,7 @@ The groups now: {}."#,
             )));
         }
         let made = match do_of(raw) {
+            "add_track" => added(raw, song),
             "rename" => renamed(raw, song),
             "delete" => deleted(raw, project, song),
             "group" => grouped(raw, song),
@@ -128,6 +131,12 @@ The groups now: {}."#,
     fn lines(&self, edit: &Edit, _project: &Project) -> Result<Vec<String>, Wrong> {
         let short = |field: &str| py::compact(edit.get(field).unwrap_or(&Value::Null));
         Ok(match do_of(edit) {
+            "add_track" => {
+                let name = py::said(edit, "name");
+                let kind = py::said(edit, "kind");
+                let kind = if kind.is_empty() { "audio" } else { &kind };
+                vec![format!("+track {name} {kind}")]
+            }
             "rename" => vec![format!("+names {}", short("names"))],
             "delete" => vec![format!("-tracks {}", short("tracks"))],
             "ungroup" => vec![format!("-group {}", track_of(edit))],
@@ -144,6 +153,12 @@ The groups now: {}."#,
     fn plain(&self, edit: &Edit) -> String {
         let tracks = names_in(edit, "tracks");
         match do_of(edit) {
+            "add_track" => {
+                let name = py::said(edit, "name");
+                let kind = py::said(edit, "kind");
+                let kind = if kind.is_empty() { "audio" } else { &kind };
+                format!("Added {kind} track {name}")
+            }
             "rename" => {
                 let names = edit.get("names").and_then(Value::as_object).into_iter().flatten();
                 let each = names.map(|(old, new)| format!("{old} is called {} now", py::text_of(new)));
@@ -172,7 +187,9 @@ The groups now: {}."#,
 
     fn told(&self, edit: &Edit) -> Edit {
         let ungroups = do_of(edit) == "ungroup";
-        let stays = |name: &str| matches!(name, "do" | "names" | "tracks" | "into") || (name == "track" && ungroups);
+        let stays = |name: &str| {
+            matches!(name, "do" | "name" | "kind" | "names" | "tracks" | "into") || (name == "track" && ungroups)
+        };
         edit.iter().filter(|(name, _)| stays(name)).map(|(name, value)| (name.clone(), value.clone())).collect()
     }
 
@@ -330,6 +347,27 @@ fn names_of(raw: &Edit, song: &Row) -> Result<Vec<String>, Wrong> {
     if out.is_empty() { Err(Wrong::new("\"tracks\" names no track")) } else { Ok(out) }
 }
 
+fn added(raw: &Edit, song: &Row) -> Result<Value, Wrong> {
+    let raw_name =
+        raw.get("name").or_else(|| raw.get("track")).and_then(Value::as_str).map(py::spaced).unwrap_or_default();
+    if raw_name.is_empty() {
+        return Err(Wrong::new("\"add_track\" needs a track \"name\""));
+    }
+    if raw_name.chars().any(|c| matches!(c, '/' | '=' | '@' | ':' | ';' | '"')) {
+        return Err(Wrong::new(format!("track name {raw_name:?} cannot contain / = @ : ; or \"")));
+    }
+    if tracks(song).iter().any(|t| text(t, "name").eq_ignore_ascii_case(&raw_name)) {
+        return Err(Wrong::never(format!("a track called {raw_name} is already in the song")));
+    }
+    let kind_raw = raw.get("kind").and_then(Value::as_str).unwrap_or("audio").trim().to_ascii_lowercase();
+    let kind = match kind_raw.as_str() {
+        "" | "audio" => "audio",
+        "midi" => "midi",
+        other => return Err(Wrong::new(format!("track kind must be \"audio\" or \"midi\", not {other:?}"))),
+    };
+    Ok(json!({"do": "add_track", "name": raw_name, "kind": kind}))
+}
+
 fn renamed(raw: &Edit, song: &Row) -> Result<Value, Wrong> {
     let names = raw.get("names").ok_or_else(|| Wrong::new(py::repr("names")))?;
     let names = names.as_object().ok_or_else(|| Wrong::new("\"names\" has no names"))?;
@@ -438,4 +476,33 @@ fn bars(spans: &[(i64, i64)]) -> String {
     let many = first.len() > 1 || first.first().is_some_and(|one| one.contains("to"));
     let more = if spans.len() > 3 { " and more" } else { "" };
     format!("bar{} {}{more}", if many { "s" } else { "" }, ears::listed(&first))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn add_track_matches_validates_and_renders_lines() {
+        let empty_song = json!({"bars": 16, "tracks": []}).as_object().cloned().unwrap();
+        assert!(Tracks.wanted("Add kick track", &empty_song, &[]));
+        assert!(Tracks.wanted("create a new midi bass track", &empty_song, &[]));
+
+        let raw: Edit = json!({"do": "add_track", "name": "Kick"}).as_object().cloned().unwrap();
+        let made = added(&raw, &empty_song).unwrap();
+        assert_eq!(made, json!({"do": "add_track", "name": "Kick", "kind": "audio"}));
+        let edit = made.as_object().cloned().unwrap();
+        assert_eq!(Tracks.plain(&edit), "Added audio track Kick");
+
+        let midi_raw: Edit = json!({"do": "add_track", "name": "Bass", "kind": "midi"}).as_object().cloned().unwrap();
+        let midi_made = added(&midi_raw, &empty_song).unwrap();
+        assert_eq!(midi_made, json!({"do": "add_track", "name": "Bass", "kind": "midi"}));
+
+        let with_kick =
+            json!({"bars": 16, "tracks": [{"name": "Kick", "kind": "audio"}]}).as_object().cloned().unwrap();
+        assert!(added(&raw, &with_kick).is_err());
+
+        let bad: Edit = json!({"do": "add_track", "name": "Kick/Sub"}).as_object().cloned().unwrap();
+        assert!(added(&bad, &empty_song).is_err());
+    }
 }

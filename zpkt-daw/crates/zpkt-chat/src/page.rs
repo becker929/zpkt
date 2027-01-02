@@ -785,7 +785,7 @@ impl Page {
             // as it was with one model
             "/say" => {
                 let (text, here) = (said("text", 4000)?, asked.get("here").cloned().unwrap_or_default());
-                let (key, to) = (String::new(), Who::DeepSeek);
+                let (key, to) = (String::new(), Who::Superfast);
                 json!({"job": self.send(&Asked { song: song.clone(), text, of: None, to, key, here }, false)?.0})
             }
             "/send" => {

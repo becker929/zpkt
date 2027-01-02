@@ -130,11 +130,12 @@ footer{flex:none;border-top:1px solid var(--line);background:var(--bg);padding:8
 #ask{margin:6px 12px 0;color:var(--mute);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .short #ask{display:none}.short footer{padding-bottom:8px}.short #to{padding-top:6px}.short .to{min-height:44px}.short .to small{display:none}
 @media (max-height:480px){#ask{display:none}#to{padding-top:6px}.to{min-height:44px}.to small{display:none}}
-.mk{flex:none;display:inline-grid;place-items:center;width:20px;height:20px;border:1.5px solid currentColor;border-radius:4px;font:700 12px/1 'Helvetica Neue',Helvetica,Arial,sans-serif}
-.mk.deepseek{border-radius:50%}
-.mk.claude{border-radius:7px 7px 7px 0}
-.mk.smart{border-radius:50%;border-style:double;border-width:3px}
-.mk.gemini{border-style:dashed}
+.mk{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:22px;padding:0 5px;border:1.5px solid currentColor;border-radius:3px;font:700 11px/1 'Helvetica Neue',Helvetica,Arial,sans-serif}
+.mk-svg{display:block;height:13px;width:auto}
+.mk.lightning{border-radius:2px;clip-path:polygon(4px 0,100% 0,calc(100% - 4px) 100%,0 100%);padding:0 6px}
+.mk.superfast{border-radius:2px}
+.mk.power{border-radius:2px;border-width:2px}
+.mk.depth{border-radius:2px;border-style:double;border-width:3px}
 
 /* what each model says, in the order of asking */
 .answers{display:grid;gap:6px}

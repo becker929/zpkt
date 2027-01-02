@@ -11,10 +11,17 @@
   const WIDE = 32, OLD = ["before", "now"];   // bars around the place; the names of the song without the edit
   const FEW = 2, PAGE = 20;   // lines before "More"; turns shown initially and per "Show earlier" tap
   const LOUD = new Map();   // the mark of a whole song: the bars that have sound, once zpkt has measured them
-  const LETTER = { lfm3: "L", deepseek: "D", claude: "C", smart: "S", gemini: "G", zpkt: "z" };   // no maker's logo: their terms ask for a permission first
+  const ICON_SVG = {
+    lightning: '<svg class="mk-svg" viewBox="0 0 22 18" aria-hidden="true"><polygon points="2,1 20,1 18,4.5 9.5,13.5 20,13.5 18.5,17 2,17 4,13.5 12.5,4.5 2,4.5" fill="currentColor"/></svg>',
+    superfast: '<svg class="mk-svg wide" viewBox="0 0 58 18" aria-hidden="true"><path d="M12,3H4L2,6.5L4,9.5H10L12,12.5L10,15H2 M16,15V3L21.5,10.5L27,3V15 M41,3H33L31,6.5L33,9.5H39L41,12.5L39,15H31 M45,15V3L50.5,10.5L56,3V15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="miter" stroke-linecap="square"/></svg>',
+    power: '<svg class="mk-svg med" viewBox="0 0 34 18" aria-hidden="true"><path d="M2,3H14 M8,3V15 M18,15V3L25,11L32,3V15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="square"/></svg>',
+    depth: '<svg class="mk-svg wide" viewBox="0 0 46 18" aria-hidden="true"><path d="M2,3H12 M7,3V15 M16,15V3L22,11L28,3V15 M44,3H35L33,6.5L35,9.5H42L44,12.5L42,15H33" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="miter" stroke-linecap="square"/></svg>',
+  };
+  const LEGACY_TIER = { lfm3: "lightning", deepseek: "superfast", claude: "power", smart: "depth" };
+  const LETTER = { lightning: "Z", superfast: "SMSM", power: "TM", depth: "TMS", lfm3: "Z", deepseek: "SMSM", claude: "TM", smart: "TMS", zpkt: "z" };
   const ARROW = '<svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17V4M4.5 9.5L10 4l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.6"/></svg>';
   // models: null when the server knows only one. turns: every message, also one without a card. about: the one that a tap with nothing typed asks about
-  const S = { song: null, takes: [], turns: [], older: [], moreBtn: null, open: null, about: null, busy: false, going: 0, line: Promise.resolve(), on: true, models: null, to: "deepseek" };
+  const S = { song: null, takes: [], turns: [], older: [], moreBtn: null, open: null, about: null, busy: false, going: 0, line: Promise.resolve(), on: true, models: null, to: "superfast" };
 
   const bar = () => 240 / S.song.tempo;                             // seconds in a bar of four beats
   const inBars = ([a, b]) => a === b ? `Bar ${a}` : `Bars ${a} to ${b}`;
@@ -291,7 +298,13 @@
   }
 
   // ---- several models: each has a text area in the turn, and all their versions are in its card
-  const nameOf = by => S.models?.find(m => m.key === by)?.name || by, letter = by => make("em", { className: `mk ${by}`, textContent: LETTER[by] || by[0], ariaHidden: "true" });
+  const tierKey = by => LEGACY_TIER[by] || by;
+  const nameOf = by => S.models?.find(m => m.key === by || m.key === tierKey(by))?.name || by;
+  const letter = by => {
+    const k = tierKey(by), svg = ICON_SVG[k], el = make("em", { className: `mk ${k}`, ariaHidden: "true" });
+    if (svg) el.innerHTML = svg; else el.textContent = LETTER[by] || by[0];
+    return el;
+  };
   const makers = (t, k) => new Set(t.replies.filter(r => !r.passed).map(r => r.by)).size > 1 ? (k.by || []).map(letter) : [];   // who made it, once there is more than one
   const RANK = { thinking: "Thinking", starting: "Starting", stopped: "Stopped" };
   function answers(t) {
@@ -609,7 +622,7 @@
     const all = !!(opts && opts.ask_all_tiers);
     $("opt-smart-slow").checked = smart;
     $("opt-ask-all").checked = all;
-    const tiers = ["LFM3", "DeepSeek", "Claude", ...(smart ? ["Smart & Slow (Opus)"] : [])];
+    const tiers = ["Lightning", "Superfast", "Power", ...(smart ? ["Depth"] : [])];
     $("opt-chain").textContent = all
       ? `All at once: ${tiers.join(" + ")}`
       : `Cascade: ${tiers.join(" → ")}`;
@@ -668,7 +681,7 @@
     try {
       const got = await ChatApi.setOptions({ cascade_smart_slow: wanted });
       showOptions(got);
-      $("osays").textContent = got.cascade_smart_slow ? "Saved: Smart & Slow (Opus) enabled." : "Saved: stops at Claude.";
+      $("osays").textContent = got.cascade_smart_slow ? "Saved: Depth (TMS) enabled in cascade." : "Saved: cascade stops at Power (TM).";
     } catch (err) {
       $("opt-smart-slow").checked = !wanted;
       showOptions({ cascade_smart_slow: !wanted, ask_all_tiers: $("opt-ask-all").checked });

@@ -32,7 +32,7 @@ use super::state::{
     pending_about_index, settle_abandoned_turns, settle_interrupted_turn, stop_chain,
 };
 use super::*;
-use crate::claude::{CLAUDE, SMART_SLOW};
+use crate::openrouter::{DEPTH, POWER, SUPERFAST};
 
 const OPTIONS_FILE: &str = "chat-options.json";
 
@@ -76,57 +76,55 @@ pub fn save_options(rig: &Rig, opts: ChatOptions) -> Result<(), Wrong> {
 pub fn enabled_tiers(rig: &Rig, opts: ChatOptions) -> Vec<Who> {
     EVERY
         .into_iter()
-        .filter(|who| (*who != Who::SmartSlow || opts.cascade_smart_slow) && who.why_not(rig).is_empty())
+        .filter(|who| (*who != Who::Depth || opts.cascade_smart_slow) && who.why_not(rig).is_empty())
         .collect()
 }
 
 /// Whom the person can send a message to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Who {
-    Lfm3,
-    DeepSeek,
-    Claude,
-    SmartSlow,
-    Gemini,
+    Lightning,
+    Superfast,
+    Power,
+    Depth,
 }
 
 /// In the order of the page's keys, which is that of how soon they answer.
-pub const EVERY: [Who; 5] = [Who::Lfm3, Who::DeepSeek, Who::Claude, Who::SmartSlow, Who::Gemini];
+pub const EVERY: [Who; 4] = [Who::Lightning, Who::Superfast, Who::Power, Who::Depth];
 
 impl Who {
     pub fn key(self) -> &'static str {
         match self {
-            Who::Lfm3 => "lfm3",
-            Who::DeepSeek => "deepseek",
-            Who::Claude => "claude",
-            Who::SmartSlow => "smart",
-            Who::Gemini => "gemini",
+            Who::Lightning => "lightning",
+            Who::Superfast => "superfast",
+            Who::Power => "power",
+            Who::Depth => "depth",
         }
     }
 
     pub fn name(self) -> &'static str {
         match self {
-            Who::Lfm3 => "LFM3",
-            Who::DeepSeek => "DeepSeek",
-            Who::Claude => "Claude",
-            Who::SmartSlow => "Smart & Slow",
-            Who::Gemini => "Gemini",
+            Who::Lightning => "Lightning",
+            Who::Superfast => "Superfast",
+            Who::Power => "Power",
+            Who::Depth => "Depth",
         }
     }
 
     pub fn of(key: &str) -> Option<Who> {
-        EVERY.into_iter().find(|who| who.key() == key)
+        match key {
+            "lightning" | "lfm3" => Some(Who::Lightning),
+            "superfast" | "deepseek" => Some(Who::Superfast),
+            "power" | "claude" => Some(Who::Power),
+            "depth" | "smart" => Some(Who::Depth),
+            _ => None,
+        }
     }
 
     /// Why it can't be asked, or "".
     pub fn why_not(self, rig: &Rig) -> &'static str {
         match self {
-            Who::Lfm3 if rig.daw_chat_offline.is_none() => "daw_chat_offline in rig.toml names no model yet",
-            Who::Claude if rig.daw_chat_claude.is_empty() => "daw_chat_claude in rig.toml names no model yet",
-            Who::SmartSlow if rig.daw_chat_smart.is_empty() && rig.daw_chat_claude.is_empty() => {
-                "daw_chat_smart or daw_chat_claude in rig.toml names no model yet"
-            }
-            Who::Gemini => "It has no part in the chat yet",
+            Who::Lightning if rig.daw_chat_offline.is_none() => "daw_chat_offline in rig.toml names no model yet",
             _ => "",
         }
     }
@@ -534,7 +532,7 @@ impl Chat {
             }
         }
         let mut simple = true;
-        let got = if place.who == Who::Lfm3 {
+        let got = if place.who == Who::Lightning {
             self.by_the_small_one(&mut own, &base, &state, &sees, tell, began).map(|(edits, plain)| {
                 simple = plain;
                 (edits, vec![])
@@ -547,12 +545,12 @@ impl Chat {
             Err(Stop::Failed(why)) => {
                 own.dollars += why.dollars;
                 own.asked_before.extend(why.tried);
-                let more = if why.offline { ". LFM3 works without the internet" } else { "" };
+                let more = if why.offline { ". Lightning works without the internet" } else { "" };
                 *gave_up = (!why.offline && !why.ends).then(|| why.why.clone());
                 Err(Wrong::new(format!("{}{more}", why.why)))
             }
             Err(Stop::Wrong(why)) => {
-                *gave_up = (place.who == Who::Lfm3 && !why.never).then(|| why.why.clone());
+                *gave_up = (place.who == Who::Lightning && !why.never).then(|| why.why.clone());
                 Err(why)
             }
         };
@@ -800,11 +798,11 @@ impl Chat {
     ) -> Result<(Vec<Edit>, bool), Stop> {
         let here = self.here.as_ref().ok_or_else(|| Wrong::new("no small model is named"))?;
         let (song, needs) = (checks::song_of(state), self.needed(&own.message, state, sees));
+        if song.tracks.is_empty() {
+            return Err(Wrong::new("This song has no tracks yet").into());
+        }
         if !needs.told.is_empty() || !needs.shut.is_empty() {
-            return Err(Wrong::new(
-                "LFM3 can't make this kind of edit. It knows levels, pans, sends, EQ, mutes, cuts and fades",
-            )
-            .into());
+            return Err(Wrong::new("Lightning (LFM3) can't make this kind of edit. Passing to Superfast").into());
         }
         let opts = load_options(&self.rig);
         if self.rig.daw_chat_passes_on
@@ -847,10 +845,11 @@ impl Chat {
     ) -> Result<(Vec<Edit>, Vec<Row>), Stop> {
         let needs = self.needed(&own.message, state, sees);
         let minds = match place.who {
-            Who::Claude => vec![&CLAUDE],
-            Who::SmartSlow => vec![&SMART_SLOW],
-            _ if place.careful => vec![&CAREFUL],
-            _ => needs.minds(vec![&QUICK, &CAREFUL]),
+            Who::Superfast => vec![&SUPERFAST, &POWER],
+            Who::Power => vec![&POWER, &DEPTH],
+            Who::Depth => vec![&DEPTH],
+            _ if place.careful => vec![&DEPTH],
+            _ => needs.minds(vec![&SUPERFAST, &POWER]),
         };
         let ways = ways_for(&own.message, state, &needs, None, true);
         let asking = Asking { project: base, state, needs: &needs, minds: &minds, began, sees };
@@ -1114,7 +1113,7 @@ impl Chat {
             own.before.clear();
             own.said = format!("These play {}, where you hear all of them.", named(own.bars));
         }
-        let long = matches!(place.who, Who::DeepSeek | Who::Claude | Who::SmartSlow) && new.len() > 1;
+        let long = matches!(place.who, Who::Superfast | Who::Power | Who::Depth) && new.len() > 1;
         let most = if long && !self.needed(&own.message, state, sees).ways(&own.message, state).is_empty() {
             ROUND
         } else {
@@ -1426,7 +1425,7 @@ impl Chat {
         let place = Place {
             ticket: 0,
             id,
-            who: Who::Lfm3, // nobody is asked
+            who: Who::Lightning, // nobody is asked
             careful: false,
             at: usize::MAX,
             era: self.asks.era.load(Ordering::Relaxed),
@@ -1524,16 +1523,16 @@ mod tests {
         rig.daw_chat_smart = "claude-opus-4-6".into();
 
         assert_eq!(load_options(&rig), ChatOptions::default());
-        assert_eq!(enabled_tiers(&rig, ChatOptions::default()), vec![Who::Lfm3, Who::DeepSeek, Who::Claude]);
+        assert_eq!(enabled_tiers(&rig, ChatOptions::default()), vec![Who::Lightning, Who::Superfast, Who::Power]);
 
         let both = ChatOptions { cascade_smart_slow: true, ask_all_tiers: true };
         save_options(&rig, both).unwrap();
         assert_eq!(load_options(&rig), both);
-        assert_eq!(enabled_tiers(&rig, both), vec![Who::Lfm3, Who::DeepSeek, Who::Claude, Who::SmartSlow]);
+        assert_eq!(enabled_tiers(&rig, both), vec![Who::Lightning, Who::Superfast, Who::Power, Who::Depth]);
 
-        // Without offline model configured, enabled_tiers skips Lfm3 cleanly
+        // Without offline model configured, enabled_tiers skips Lightning cleanly
         rig.daw_chat_offline = None;
-        assert_eq!(enabled_tiers(&rig, both), vec![Who::DeepSeek, Who::Claude, Who::SmartSlow]);
+        assert_eq!(enabled_tiers(&rig, both), vec![Who::Superfast, Who::Power, Who::Depth]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

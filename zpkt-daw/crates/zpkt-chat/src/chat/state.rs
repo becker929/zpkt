@@ -29,7 +29,7 @@ where
         return None;
     }
     let later = || EVERY.into_iter().skip_while(|who| *who != from).skip(1);
-    let next = later().find(|who| (*who != Who::SmartSlow || cascade_smart_slow) && can_answer(*who))?;
+    let next = later().find(|who| (*who != Who::Depth || cascade_smart_slow) && can_answer(*who))?;
     if replies.iter().any(|reply| later().any(|who| py::said(reply, "by") == who.key())) {
         return None;
     }
@@ -326,45 +326,45 @@ mod tests {
 
     #[test]
     fn pass_on_never_repeats_and_respects_order() {
-        let enabled = |w: Who| matches!(w, Who::Lfm3 | Who::DeepSeek | Who::Claude | Who::SmartSlow);
-        // LFM3 -> DeepSeek
-        assert_eq!(next_pass_on(Who::Lfm3, true, true, false, &[], enabled), Some(Who::DeepSeek));
-        // If DeepSeek already replied, LFM3 does NOT pass on to Claude
-        let replies = vec![row_of(json!({"by": "deepseek", "state": "done"}))];
-        assert_eq!(next_pass_on(Who::Lfm3, true, true, false, &replies, enabled), None);
-        // DeepSeek -> Claude
-        assert_eq!(next_pass_on(Who::DeepSeek, true, true, false, &replies, enabled), Some(Who::Claude));
-        // Claude stops when cascade_smart_slow is false
-        assert_eq!(next_pass_on(Who::Claude, true, true, false, &replies, enabled), None);
-        // Claude -> Smart & Slow when cascade_smart_slow is true
-        assert_eq!(next_pass_on(Who::Claude, true, true, true, &replies, enabled), Some(Who::SmartSlow));
-        // Smart & Slow has no enabled successor
-        assert_eq!(next_pass_on(Who::SmartSlow, true, true, true, &replies, enabled), None);
-        // If Smart & Slow already replied, Claude does NOT pass on again
-        let with_smart = vec![row_of(json!({"by": "smart", "state": "done"}))];
-        assert_eq!(next_pass_on(Who::Claude, true, true, true, &with_smart, enabled), None);
-        // DeepSeek skips Smart & Slow when Claude is unavailable and cascade_smart_slow is false
-        let no_claude = |w: Who| matches!(w, Who::Lfm3 | Who::DeepSeek | Who::SmartSlow);
-        assert_eq!(next_pass_on(Who::DeepSeek, true, true, false, &[], no_claude), None);
-        assert_eq!(next_pass_on(Who::DeepSeek, true, true, true, &[], no_claude), Some(Who::SmartSlow));
+        let enabled = |w: Who| matches!(w, Who::Lightning | Who::Superfast | Who::Power | Who::Depth);
+        // Lightning -> Superfast
+        assert_eq!(next_pass_on(Who::Lightning, true, true, false, &[], enabled), Some(Who::Superfast));
+        // If Superfast already replied, Lightning does NOT pass on to Power
+        let replies = vec![row_of(json!({"by": "superfast", "state": "done"}))];
+        assert_eq!(next_pass_on(Who::Lightning, true, true, false, &replies, enabled), None);
+        // Superfast -> Power
+        assert_eq!(next_pass_on(Who::Superfast, true, true, false, &replies, enabled), Some(Who::Power));
+        // Power stops when cascade_smart_slow (Depth) is false
+        assert_eq!(next_pass_on(Who::Power, true, true, false, &replies, enabled), None);
+        // Power -> Depth when cascade_smart_slow is true
+        assert_eq!(next_pass_on(Who::Power, true, true, true, &replies, enabled), Some(Who::Depth));
+        // Depth has no enabled successor
+        assert_eq!(next_pass_on(Who::Depth, true, true, true, &replies, enabled), None);
+        // If Depth already replied, Power does NOT pass on again
+        let with_depth = vec![row_of(json!({"by": "depth", "state": "done"}))];
+        assert_eq!(next_pass_on(Who::Power, true, true, true, &with_depth, enabled), None);
+        // Superfast skips Depth when Power is unavailable and cascade_smart_slow is false
+        let no_power = |w: Who| matches!(w, Who::Lightning | Who::Superfast | Who::Depth);
+        assert_eq!(next_pass_on(Who::Superfast, true, true, false, &[], no_power), None);
+        assert_eq!(next_pass_on(Who::Superfast, true, true, true, &[], no_power), Some(Who::Depth));
         // Disabled passes_on or halted turn blocks pass-on
-        assert_eq!(next_pass_on(Who::Lfm3, false, true, true, &[], enabled), None);
-        assert_eq!(next_pass_on(Who::Lfm3, true, false, true, &[], enabled), None);
+        assert_eq!(next_pass_on(Who::Lightning, false, true, true, &[], enabled), None);
+        assert_eq!(next_pass_on(Who::Lightning, true, false, true, &[], enabled), None);
     }
 
     #[test]
     fn stop_chain_follows_transitive_pass_on_and_breaks_cycles() {
         let chain = vec![
-            row_of(json!({"by": "lfm3", "state": "passed", "passed": "deepseek"})),
-            row_of(json!({"by": "deepseek", "state": "passed", "passed": "claude"})),
+            row_of(json!({"by": "lightning", "state": "passed", "passed": "superfast"})),
+            row_of(json!({"by": "superfast", "state": "passed", "passed": "power"})),
         ];
-        assert_eq!(stop_chain(&chain, Who::Lfm3), vec![Who::Lfm3, Who::DeepSeek, Who::Claude]);
+        assert_eq!(stop_chain(&chain, Who::Lightning), vec![Who::Lightning, Who::Superfast, Who::Power]);
         // Synthetic cycle never loops beyond EVERY.len()
         let cyclic = vec![
-            row_of(json!({"by": "lfm3", "passed": "deepseek"})),
-            row_of(json!({"by": "deepseek", "passed": "lfm3"})),
+            row_of(json!({"by": "lightning", "passed": "superfast"})),
+            row_of(json!({"by": "superfast", "passed": "lightning"})),
         ];
-        assert_eq!(stop_chain(&cyclic, Who::Lfm3).len(), EVERY.len());
+        assert_eq!(stop_chain(&cyclic, Who::Lightning).len(), EVERY.len());
     }
 
     #[test]
