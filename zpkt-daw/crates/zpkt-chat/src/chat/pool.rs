@@ -802,10 +802,7 @@ impl Chat {
             return Err(Wrong::new("This song has no tracks yet").into());
         }
         if !needs.told.is_empty() || !needs.shut.is_empty() {
-            return Err(Wrong::new(
-                "Lightning (LFM3) can't make this kind of edit. Passing to Superfast",
-            )
-            .into());
+            return Err(Wrong::new("Lightning (LFM3) can't make this kind of edit. Passing to Superfast").into());
         }
         let opts = load_options(&self.rig);
         if self.rig.daw_chat_passes_on

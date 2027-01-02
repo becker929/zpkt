@@ -187,7 +187,9 @@ The groups now: {}."#,
 
     fn told(&self, edit: &Edit) -> Edit {
         let ungroups = do_of(edit) == "ungroup";
-        let stays = |name: &str| matches!(name, "do" | "name" | "kind" | "names" | "tracks" | "into") || (name == "track" && ungroups);
+        let stays = |name: &str| {
+            matches!(name, "do" | "name" | "kind" | "names" | "tracks" | "into") || (name == "track" && ungroups)
+        };
         edit.iter().filter(|(name, _)| stays(name)).map(|(name, value)| (name.clone(), value.clone())).collect()
     }
 
@@ -346,12 +348,8 @@ fn names_of(raw: &Edit, song: &Row) -> Result<Vec<String>, Wrong> {
 }
 
 fn added(raw: &Edit, song: &Row) -> Result<Value, Wrong> {
-    let raw_name = raw
-        .get("name")
-        .or_else(|| raw.get("track"))
-        .and_then(Value::as_str)
-        .map(py::spaced)
-        .unwrap_or_default();
+    let raw_name =
+        raw.get("name").or_else(|| raw.get("track")).and_then(Value::as_str).map(py::spaced).unwrap_or_default();
     if raw_name.is_empty() {
         return Err(Wrong::new("\"add_track\" needs a track \"name\""));
     }
@@ -500,7 +498,8 @@ mod tests {
         let midi_made = added(&midi_raw, &empty_song).unwrap();
         assert_eq!(midi_made, json!({"do": "add_track", "name": "Bass", "kind": "midi"}));
 
-        let with_kick = json!({"bars": 16, "tracks": [{"name": "Kick", "kind": "audio"}]}).as_object().cloned().unwrap();
+        let with_kick =
+            json!({"bars": 16, "tracks": [{"name": "Kick", "kind": "audio"}]}).as_object().cloned().unwrap();
         assert!(added(&raw, &with_kick).is_err());
 
         let bad: Edit = json!({"do": "add_track", "name": "Kick/Sub"}).as_object().cloned().unwrap();
