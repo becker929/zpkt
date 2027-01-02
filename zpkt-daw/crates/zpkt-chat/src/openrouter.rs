@@ -48,32 +48,65 @@ pub struct Mind {
     whole_s: f64,
     /// Claude keeps in its cache what is marked. The others do it by themselves.
     marks: bool,
+    /// Reasoning effort passed to OpenRouter ("low", "medium", "high").
+    effort: &'static str,
 }
 
 impl Mind {
     /// One that no question to OpenRouter reaches: a program on this machine asks it.
     pub const fn here(name: &'static str) -> Mind {
-        Mind { name, model: "", hosts: &[], first_s: 0.0, whole_s: 0.0, marks: false }
+        Mind { name, model: "", hosts: &[], first_s: 0.0, whole_s: 0.0, marks: false, effort: "low" }
     }
 }
 
-/// Chosen by scripts/time_agents.py on December 29, 2026: the quickest that was right, and the one that is right where that one
-/// fails. The hosts are in the order of what they took.
+/// DeepSeek baseline intelligence tiers on OpenRouter:
+/// - `SUPERFAST` (Haiku tier, SMSM): DeepSeek V4.1 Flash
+/// - `POWER` (Sonnet tier, TM): DeepSeek V4.1 Flash 1214
+/// - `DEPTH` (Opus tier, TMS): DeepSeek V4 Pro 0813
+pub static SUPERFAST: Mind = Mind {
+    name: "DeepSeek Superfast",
+    model: "deepseek/deepseek-v4.1-flash",
+    hosts: &["auto"],
+    first_s: 6.0,
+    whole_s: 25.0,
+    marks: false,
+    effort: "low",
+};
+pub static POWER: Mind = Mind {
+    name: "DeepSeek Power",
+    model: "deepseek/deepseek-v4.1-flash-1214",
+    hosts: &["auto"],
+    first_s: 10.0,
+    whole_s: 40.0,
+    marks: false,
+    effort: "medium",
+};
+pub static DEPTH: Mind = Mind {
+    name: "DeepSeek Depth",
+    model: "deepseek/deepseek-v4-pro-0813",
+    hosts: &["auto"],
+    first_s: 15.0,
+    whole_s: 60.0,
+    marks: false,
+    effort: "high",
+};
 pub static QUICK: Mind = Mind {
     name: "DeepSeek V4.1 Flash",
     model: "deepseek/deepseek-v4.1-flash-1214",
-    hosts: &["particle-ai/us/fast", "fireworks/ultrafast", "morph/fast"],
-    first_s: 4.0,
-    whole_s: 20.0,
+    hosts: &["auto"],
+    first_s: 6.0,
+    whole_s: 25.0,
     marks: false,
+    effort: "low",
 };
 pub static CAREFUL: Mind = Mind {
-    name: "Claude Sonnet 5.6",
-    model: "anthropic/claude-sonnet-5.6",
-    hosts: &["anthropic", "google-vertex/global", "azure/global"],
+    name: "DeepSeek V4 Pro",
+    model: "deepseek/deepseek-v4-pro-0813",
+    hosts: &["auto"],
     first_s: 15.0,
     whole_s: 60.0,
-    marks: true,
+    marks: false,
+    effort: "high",
 };
 
 /// No answer.
@@ -118,11 +151,14 @@ pub fn body_of(mind: &Mind, host: &str, rules: &str, song: &str, turns: &[Said])
     }
     let said = turns.iter().map(|(who, said)| json!({"role": who, "content": said}));
     let messages: Vec<Value> = [json!({"role": "system", "content": first})].into_iter().chain(said).collect();
-    json!({
-        "model": mind.model, "stream": true, "max_tokens": MOST_TOKENS, "reasoning": {"effort": "low"},
+    let mut body = json!({
+        "model": mind.model, "stream": true, "max_tokens": MOST_TOKENS, "reasoning": {"effort": mind.effort},
         "messages": messages,
-        "provider": {"only": [host], "allow_fallbacks": false, "require_parameters": true},
-    })
+    });
+    if !host.is_empty() && host != "auto" {
+        body["provider"] = json!({"only": [host], "allow_fallbacks": false, "require_parameters": true});
+    }
+    body
 }
 
 fn extract_key(held: &str) -> Option<String> {
@@ -763,10 +799,18 @@ mod tests {
         assert!(!refused(429, "").fatal);
         assert_eq!(refused(500, "{\"error\":{\"message\":\"boom\"}}").why, "it answered 500: boom");
 
-        let quick_body = body_of(&QUICK, "h", "r", "s", &[("user", "hi".into())]);
+        let quick_body = body_of(&SUPERFAST, "auto", "r", "s", &[("user", "hi".into())]);
         assert!(quick_body["messages"][0]["content"][1].get("cache_control").is_none());
-        let careful_body = body_of(&CAREFUL, "h", "r", "s", &[]);
-        assert!(careful_body["messages"][0]["content"][1].get("cache_control").is_some());
+        assert!(quick_body.get("provider").is_none());
+        assert_eq!(quick_body["reasoning"]["effort"], "low");
+
+        let depth_body = body_of(&DEPTH, "auto", "r", "s", &[]);
+        assert_eq!(depth_body["reasoning"]["effort"], "high");
+
+        let marked = Mind { marks: true, ..Mind::here("Marked") };
+        let marked_body = body_of(&marked, "h", "r", "s", &[]);
+        assert!(marked_body["messages"][0]["content"][1].get("cache_control").is_some());
+        assert_eq!(marked_body["provider"]["only"][0], "h");
     }
 
     #[test]
