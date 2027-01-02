@@ -11,6 +11,7 @@
 
 pub mod arrange;
 pub mod beats;
+pub mod build_queue;
 pub mod called;
 pub mod chat;
 pub mod checks;

@@ -34,6 +34,7 @@ pub const WHOLE: [&str; 5] = ["add_track", "rename", "delete", "group", "ungroup
 fn wants() -> &'static Rx {
     const FOLDER: &str = r"(?:sub-?)?(?:group|folder)s?";
     const TRACK: &str = r"(?:tracks?|channels?|bus(?:es)?|groups?|folders?|ones?|lanes?)";
+    const ROLE: &str = r"(?:kicks?|drums?|hats?|hi-?hats?|snares?|claps?|bass(?:es)?|subs?|synths?|leads?|chords?|pads?|keys?|pianos?|guitars?|vocals?|percs?|percussion|fx|risers?|samples?)";
     const GOES: &str =
         r"(?:delete|remove|erase|discard|get rid of|throw (?:out|away)|trash|clean ?(?:up|out)|clear out|tidy(?: up)?)";
     rx!(format!(
@@ -44,10 +45,11 @@ fn wants() -> &'static Rx {
             r"|\b(?:un-?group|re-?group|group (?:up|together|them|these|those|all|the))\b",
             r"|\b(?:put|move|take|pull|drag|get|bring|dissolve|bundle|gather|collect|new)\b[^.;!?]*\b{FOLDER}\b",
             r"|\b(?:make|create|add|need|want)\b[^.;!?]*\b(?:an?|new|into|two|three)\s+(?:\w+\s+)?{FOLDER}\b",
-            r"|\b(?:add|create|make|new|insert)\b[^.;!?]*\b{TRACK}\b"
+            r"|\b(?:add|create|make|new|insert)\b[^.;!?]*\b(?:{TRACK}|{ROLE})\b"
         ),
         GOES = GOES,
         TRACK = TRACK,
+        ROLE = ROLE,
         FOLDER = FOLDER
     ))
 }
@@ -78,6 +80,9 @@ impl Kind for Tracks {
     }
 
     fn wanted(&self, message: &str, song: &Row, before: &[Row]) -> bool {
+        if tracks(song).iter().all(|t| text(t, "kind") == "main" || text(t, "name").eq_ignore_ascii_case("Main")) {
+            return true; // blank song: always offer add_track
+        }
         let last = before.last().map(|row| [rows(row, "edits"), rows(row, "offer")].concat()).unwrap_or_default();
         if last.iter().any(|edit| WHOLE.contains(&do_of(edit))) {
             return true; // "and the crash too"

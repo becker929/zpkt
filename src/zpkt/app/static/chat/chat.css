@@ -143,6 +143,12 @@ footer{flex:none;border-top:1px solid var(--line);background:var(--bg);padding:8
 .ans p{margin:0 0 8px;overflow-wrap:anywhere;white-space:pre-line}
 .ans .clip{-webkit-line-clamp:3}
 .ans.bad p{color:var(--bad)}
+.bq{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0 8px;border-top:1px solid var(--hair)}
+.bq span{flex:1;font-size:12px;font-weight:600;color:var(--mute)}
+.bq.done span{color:var(--ink)}
+.bq button{min-height:44px;padding:0 14px;border:1.5px solid var(--line);border-radius:8px;font-weight:600;font-size:13px}
+.bq-ok{background:var(--acc);color:var(--acc-ink)}
+.bq-no{background:var(--panel);color:var(--ink)}
 .who{display:flex;align-items:center;gap:8px;min-height:36px}
 .who span{flex:1;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .who small{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}

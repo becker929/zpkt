@@ -571,6 +571,14 @@ impl Chat {
             return Err(Wrong::new(crate::STOPPED));
         }
         if edits.is_empty() && offered.is_empty() {
+            if place.who == Who::Depth
+                && crate::build_queue::is_capability_gap(&own.said)
+                && let Ok(item) = crate::build_queue::enqueue(&self.rig, base.name(), place.id, &own.message, &own.said)
+            {
+                self.reply(place, |reply| {
+                    reply.insert("build_item".into(), item);
+                });
+            }
             if own.unsure {
                 let why = own.failed.strip_prefix("Nothing was changed: ").unwrap_or(&own.failed);
                 *gave_up = Some(if own.said.is_empty() { why.to_owned() } else { own.said });
@@ -798,7 +806,13 @@ impl Chat {
     ) -> Result<(Vec<Edit>, bool), Stop> {
         let here = self.here.as_ref().ok_or_else(|| Wrong::new("no small model is named"))?;
         let (song, needs) = (checks::song_of(state), self.needed(&own.message, state, sees));
-        if song.tracks.is_empty() {
+        let has_tracks = state.get("tracks").and_then(Value::as_array).is_some_and(|ts| {
+            ts.iter().any(|t| {
+                t.get("kind").and_then(Value::as_str) != Some("main")
+                    && t.get("name").and_then(Value::as_str).is_some_and(|n| !n.eq_ignore_ascii_case("Main"))
+            })
+        });
+        if !has_tracks || song.tracks.is_empty() {
             return Err(Wrong::new("This song has no tracks yet").into());
         }
         if !needs.told.is_empty() || !needs.shut.is_empty() {

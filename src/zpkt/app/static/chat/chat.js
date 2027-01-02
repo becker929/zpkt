@@ -311,16 +311,35 @@
     if (!t.box) return;
     const seen = S.open === t || t === S.turns.at(-1), rows = t.replies.map((r, n) => {
       const made = r.made.map(key => t.keys.find(k => k.key === key)?.name).filter(Boolean), texts = [r.said, r.failed, ...r.left_out.map(d => `Not done. ${d}`)].filter(Boolean);
-      return { n, by: r.by, bad: !!r.failed, going: r.state === "thinking", state: r.passed ? `Passed to ${nameOf(r.passed)}` : RANK[r.state === "thinking" && t.starts === r.by ? "starting" : r.state] || made.join(", "), took: r.seconds ? `${r.seconds.toFixed(1)} s` : "", texts, all: !!t.whole_of?.has(n) };
-    }).filter(r => seen || r.going || r.texts.length);   // from before: only what has words
+      return { n, by: r.by, bad: !!r.failed, going: r.state === "thinking", state: r.passed ? `Passed to ${nameOf(r.passed)}` : RANK[r.state === "thinking" && t.starts === r.by ? "starting" : r.state] || made.join(", "), took: r.seconds ? `${r.seconds.toFixed(1)} s` : "", texts, all: !!t.whole_of?.has(n), build: r.build_item || null };
+    }).filter(r => seen || r.going || r.texts.length || r.build);   // from before: only what has words
     const key = JSON.stringify([rows, innerWidth]); if (t.told === key) return; t.told = key;
     t.box.hidden = !rows.length;
     t.box.replaceChildren(...rows.map(r => {
       const more = button(r.all ? "Less" : "More", () => { (t.whole_of ||= new Set())[r.all ? "delete" : "add"](r.n); answers(t); }, { className: "rest", hidden: !r.all, ariaExpanded: r.all });
       const texts = r.texts.map((w, n) => make("p", { textContent: w, className: r.all ? "" : "clip", hidden: !r.all && n >= FEW }));
+      let bq = null;
+      if (r.build && r.build.id) {
+        const decide = async action => {
+          try {
+            const got = await ChatApi.decideBuild(r.build.id, action);
+            if (got.item) { t.replies[r.n].build_item = got.item; t.told = ""; answers(t); }
+          } catch (e) { say(e.message, true); }
+        };
+        if (r.build.status === "pending_approval") {
+          bq = make("div", { className: "bq" },
+            make("span", { textContent: "Build-It queue" }),
+            button("Approve build", () => decide("approve"), { className: "bq-ok" }),
+            button("Dismiss", () => decide("dismiss"), { className: "bq-no" }));
+        } else if (r.build.status === "approved") {
+          bq = make("div", { className: "bq done" }, make("span", { textContent: "✓ Approved for Build-It" }));
+        } else {
+          bq = make("div", { className: "bq" }, make("span", { textContent: "Dismissed from Build-It queue" }));
+        }
+      }
       const el = make("section", { className: "ans" + (r.going ? " thinks" : "") + (r.bad ? " bad" : ""), ...(r.bad ? { role: "alert" } : {}), ariaLabel: `${nameOf(r.by)} says` },
         make("div", { className: "who" }, letter(r.by), make("b", { textContent: nameOf(r.by) }), make("span", { textContent: r.state }), make("small", { textContent: r.took }),
-          r.going && t.id && r.by !== "zpkt" ? button("Stop", () => ChatApi.stop(S.song.name, t.id, r.by).catch(e => say(e.message, true)), { ariaLabel: `Stop ${nameOf(r.by)}` }) : null), ...texts, more);
+          r.going && t.id && r.by !== "zpkt" ? button("Stop", () => ChatApi.stop(S.song.name, t.id, r.by).catch(e => say(e.message, true)), { ariaLabel: `Stop ${nameOf(r.by)}` }) : null), ...texts, more, bq);
       el.dataset.by = r.by;
       requestAnimationFrame(() => { if (!r.all) more.hidden = !texts.some(e => e.hidden || e.scrollHeight > e.clientHeight + 2); });
       return el;
