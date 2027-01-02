@@ -67,8 +67,8 @@ pub static SUPERFAST: Mind = Mind {
     name: "DeepSeek Superfast",
     model: "deepseek/deepseek-v4.1-flash",
     hosts: &["auto"],
-    first_s: 6.0,
-    whole_s: 25.0,
+    first_s: 12.0,
+    whole_s: 35.0,
     marks: false,
     effort: "low",
 };
@@ -76,8 +76,8 @@ pub static POWER: Mind = Mind {
     name: "DeepSeek Power",
     model: "deepseek/deepseek-v4.1-flash-1214",
     hosts: &["auto"],
-    first_s: 10.0,
-    whole_s: 40.0,
+    first_s: 20.0,
+    whole_s: 60.0,
     marks: false,
     effort: "medium",
 };
@@ -85,8 +85,8 @@ pub static DEPTH: Mind = Mind {
     name: "DeepSeek Depth",
     model: "deepseek/deepseek-v4-pro-0813",
     hosts: &["auto"],
-    first_s: 15.0,
-    whole_s: 60.0,
+    first_s: 45.0,
+    whole_s: 120.0,
     marks: false,
     effort: "high",
 };
@@ -526,7 +526,12 @@ impl StreamState {
         for choice in data["choices"].as_array().into_iter().flatten() {
             let (delta, words) = (&choice["delta"], choice["delta"]["content"].as_str().unwrap_or_default());
             let thinks = |name: &str| delta.get(name).is_some_and(py::truthy);
-            if !self.first_seen && (!words.is_empty() || thinks("reasoning") || thinks("reasoning_details")) {
+            if !self.first_seen
+                && (!words.is_empty()
+                    || thinks("reasoning")
+                    || thinks("reasoning_content")
+                    || thinks("reasoning_details"))
+            {
                 self.first_seen = true;
                 became_first = true;
             }
